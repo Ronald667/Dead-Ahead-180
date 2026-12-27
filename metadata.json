@@ -1,0 +1,6 @@
+{
+  "name": "Intrusive Throttle",
+  "description": "A first-person motorcycle ramp stunt arcade game inspired by the viral lumber-truck bridge photo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
