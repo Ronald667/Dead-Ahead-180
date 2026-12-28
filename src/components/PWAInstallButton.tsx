@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Download, Smartphone, WifiOff } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { CheckCircle2, Download, RefreshCw, Smartphone, WifiOff } from 'lucide-react';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
@@ -73,16 +73,79 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'd
 
 export const OfflineBanner: React.FC = () => {
   const isOnline = useOnlineStatus();
+  const [offlineReady, setOfflineReady] = useState(false);
+  const [updateHandler, setUpdateHandler] = useState<(() => void) | null>(null);
 
-  if (isOnline) return null;
+  useEffect(() => {
+    let timer: number | undefined;
 
-  return (
-    <div
-      role="status"
-      className="fixed bottom-4 right-4 z-40 flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900/95 px-3.5 py-2 text-xs font-medium text-amber-300 shadow-lg"
-    >
-      <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      <span>Offline mode · Playing from cached files</span>
-    </div>
-  );
+    const handleOfflineReady = () => {
+      setOfflineReady(true);
+      timer = window.setTimeout(() => setOfflineReady(false), 4000);
+    };
+
+    const handleUpdate = (e: Event) => {
+      const custom = e as CustomEvent<{ updateSW?: (reloadPage?: boolean) => Promise<void> }>;
+      if (custom.detail?.updateSW) {
+        const fn = custom.detail.updateSW;
+        setUpdateHandler(() => () => {
+          void fn(true);
+        });
+      }
+    };
+
+    window.addEventListener('pwa-offline-ready', handleOfflineReady);
+    window.addEventListener('pwa-update-available', handleUpdate);
+
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      window.removeEventListener('pwa-offline-ready', handleOfflineReady);
+      window.removeEventListener('pwa-update-available', handleUpdate);
+    };
+  }, []);
+
+  if (updateHandler) {
+    return (
+      <div
+        role="status"
+        className="fixed bottom-4 right-4 z-40 flex items-center gap-3 rounded-lg border border-sky-700/60 bg-slate-900/95 px-3.5 py-2 text-xs font-medium text-sky-200 shadow-lg"
+      >
+        <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span>New version ready</span>
+        <button
+          type="button"
+          onClick={updateHandler}
+          className="rounded bg-sky-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-sky-400"
+        >
+          Update
+        </button>
+      </div>
+    );
+  }
+
+  if (!isOnline) {
+    return (
+      <div
+        role="status"
+        className="fixed bottom-4 right-4 z-40 flex items-center gap-2 rounded-lg border border-amber-700/60 bg-slate-900/95 px-3.5 py-2 text-xs font-medium text-amber-300 shadow-lg"
+      >
+        <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span>Offline · Playing from local cache</span>
+      </div>
+    );
+  }
+
+  if (offlineReady) {
+    return (
+      <div
+        role="status"
+        className="fixed bottom-4 right-4 z-40 flex items-center gap-2 rounded-lg border border-emerald-700/60 bg-slate-900/95 px-3.5 py-2 text-xs font-medium text-emerald-300 shadow-lg"
+      >
+        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span>Ready to play offline</span>
+      </div>
+    );
+  }
+
+  return null;
 };

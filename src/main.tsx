@@ -3,6 +3,14 @@ import {registerSW} from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 
-registerSW({immediate: true});
+const updateSW = registerSW({
+  immediate: true,
+  onOfflineReady() {
+    window.dispatchEvent(new CustomEvent('pwa-offline-ready'));
+  },
+  onNeedRefresh() {
+    window.dispatchEvent(new CustomEvent('pwa-update-available', {detail: {updateSW}}));
+  },
+});
 
 createRoot(document.getElementById('root')!).render(<App />);
