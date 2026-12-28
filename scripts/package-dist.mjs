@@ -15,12 +15,16 @@ if (!fs.existsSync(distDir)) {
 
 const requiredFiles = [
   'index.html',
-  'manifest.webmanifest',
+  'manifest.json',
+  'offline.html',
   'sw.js',
   'pwa-192x192.png',
   'pwa-512x512.png',
+  'pwa-maskable-192x192.png',
   'pwa-maskable-512x512.png',
   'apple-touch-icon.png',
+  'screenshots/desktop-wide.png',
+  'screenshots/mobile-narrow.png',
   'assets/aistudio/1796723202914_b6fc4335.jpg',
   'assets/aistudio/1798081744042_74b2b86d.jpg',
 ];
@@ -30,6 +34,25 @@ for (const rel of requiredFiles) {
     console.error(`Error: Missing required packaged file in dist/: ${rel}`);
     process.exit(1);
   }
+}
+
+// Validate manifest.json structure for PWABuilder compatibility
+const manifest = JSON.parse(fs.readFileSync(path.join(distDir, 'manifest.json'), 'utf8'));
+for (const field of ['id', 'name', 'short_name', 'start_url', 'scope', 'display', 'icons', 'screenshots']) {
+  if (!manifest[field]) {
+    console.error(`Error: manifest.json missing required PWABuilder field: ${field}`);
+    process.exit(1);
+  }
+}
+if (manifest.short_name.length > 12) {
+  console.error(`Error: manifest.json short_name exceeds 12 chars: ${manifest.short_name}`);
+  process.exit(1);
+}
+const hasAnyIcon = manifest.icons.some((i) => i.purpose === 'any' && i.sizes === '512x512');
+const hasMaskableIcon = manifest.icons.some((i) => i.purpose === 'maskable' && i.sizes === '512x512');
+if (!hasAnyIcon || !hasMaskableIcon) {
+  console.error('Error: manifest.json must include separate 512x512 any and maskable icons.');
+  process.exit(1);
 }
 
 function collectFiles(dir, baseDir) {

@@ -635,7 +635,15 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
 }
 
 export function App() {
-  const [activeGame, setActiveGame] = useState<'dead_ahead' | 'intrusive_throttle'>('dead_ahead');
+  const [activeGame, setActiveGame] = useState<'dead_ahead' | 'intrusive_throttle'>(() => {
+    try {
+      const param = new URLSearchParams(window.location.search).get('game');
+      if (param === 'intrusive_throttle') return 'intrusive_throttle';
+    } catch {
+      // Ignore invalid URL environments
+    }
+    return 'dead_ahead';
+  });
 
   if (activeGame === 'dead_ahead') {
     return <DeadAheadApp onSwitchGame={() => setActiveGame('intrusive_throttle')} />;
