@@ -278,7 +278,7 @@ export const DeadAheadApp: React.FC<DeadAheadAppProps> = ({ onSwitchGame }) => {
                 <span className="text-slate-600" aria-hidden="true">·</span>
                 <div className="flex items-baseline gap-1.5">
                   <span className="text-xs font-medium text-slate-400">
-                    {mode === 'campaign' ? `Level ${hud.level}/5` : `Zone ${hud.level}`}
+                    {mode === 'campaign' ? `Stage ${hud.level}/${HIGHWAY_LEVELS.length}` : `Zone ${hud.level}`}
                   </span>
                   <span className="hidden text-xs font-semibold text-amber-300 sm:inline">
                     {hud.levelName}
@@ -468,7 +468,7 @@ export const DeadAheadApp: React.FC<DeadAheadAppProps> = ({ onSwitchGame }) => {
               )}
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950 via-slate-950/75 to-transparent p-5">
                 <p className="text-xs font-medium text-slate-300">
-                  Dodge oncoming buses, tankers, and sedans · 180 km/h
+                  Dodge oncoming buses, tankers, sedans, bikes &amp; obstacles · 180 km/h
                 </p>
               </div>
             </div>
@@ -493,8 +493,9 @@ export const DeadAheadApp: React.FC<DeadAheadAppProps> = ({ onSwitchGame }) => {
                 </h1>
 
                 <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-slate-300">
-                  Avoid collisions with oncoming buses, tankers, and speeding sedans while managing
-                  limited lives and fuel. Blast your air horn to clear shoulders and nudge buses back.
+                  Avoid collisions with oncoming buses, tankers, sedans, motorcycles, barricades,
+                  and fallen logs across 10 stages while managing limited lives and fuel. Blast your
+                  air horn to clear shoulders and nudge oncoming vehicles back.
                 </p>
 
                 {/* Mode Selector */}
@@ -527,7 +528,7 @@ export const DeadAheadApp: React.FC<DeadAheadAppProps> = ({ onSwitchGame }) => {
                 {mode === 'campaign' && (
                   <div className="mt-4">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-slate-400">Select Level</span>
+                      <span className="font-semibold text-slate-400">Select Stage</span>
                       <span className="font-mono text-slate-500">
                         Unlocked {unlockedLevel}/{HIGHWAY_LEVELS.length}
                       </span>
@@ -542,7 +543,7 @@ export const DeadAheadApp: React.FC<DeadAheadAppProps> = ({ onSwitchGame }) => {
                             type="button"
                             disabled={locked}
                             onClick={() => setSelectedLevel(lvl.level)}
-                            className={`flex flex-col items-center justify-center rounded-lg border px-2 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-amber-400 ${
+                            className={`flex flex-col items-center justify-center rounded-lg border px-1.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-amber-400 ${
                               locked
                                 ? 'cursor-not-allowed border-slate-800 bg-slate-950/60 text-slate-600'
                                 : active
@@ -553,7 +554,7 @@ export const DeadAheadApp: React.FC<DeadAheadAppProps> = ({ onSwitchGame }) => {
                             {locked ? (
                               <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                             ) : (
-                              <span className="font-mono font-bold">L{lvl.level}</span>
+                              <span className="font-mono font-bold">S{lvl.level}</span>
                             )}
                             <span className="mt-0.5 text-[10px] font-normal text-slate-400">
                               {lvl.targetMeters}m
@@ -563,7 +564,7 @@ export const DeadAheadApp: React.FC<DeadAheadAppProps> = ({ onSwitchGame }) => {
                       })}
                     </div>
                     <p className="mt-1.5 text-xs text-slate-300">
-                      Level {selectedLevel}:{' '}
+                      Stage {selectedLevel}:{' '}
                       <span className="font-semibold text-amber-300">
                         {HIGHWAY_LEVELS[selectedLevel - 1].name}
                       </span>
@@ -580,7 +581,7 @@ export const DeadAheadApp: React.FC<DeadAheadAppProps> = ({ onSwitchGame }) => {
                 >
                   <Play className="h-4 w-4 fill-current" />
                   <span>
-                    {mode === 'campaign' ? `Start Level ${selectedLevel}` : 'Hit the Highway'}
+                    {mode === 'campaign' ? `Start Stage ${selectedLevel}` : 'Hit the Highway'}
                   </span>
                 </button>
 
@@ -615,7 +616,7 @@ export const DeadAheadApp: React.FC<DeadAheadAppProps> = ({ onSwitchGame }) => {
           <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl sm:p-7">
             <h2 className="font-display text-2xl font-bold text-white">Run Paused</h2>
             <p className="mt-1 text-sm text-slate-400">
-              Level {hud.level} · Lives{' '}
+              Stage {hud.level} · Lives{' '}
               <span className="font-mono tabular-nums text-white">
                 {hud.lives}/{hud.maxLives}
               </span>{' '}
@@ -655,7 +656,7 @@ export const DeadAheadApp: React.FC<DeadAheadAppProps> = ({ onSwitchGame }) => {
         <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
           <div className="w-full max-w-lg rounded-2xl border border-emerald-700/50 bg-slate-900 p-6 shadow-2xl sm:p-8">
             <span className="text-xs font-semibold text-emerald-400">
-              Level {lastStats.levelReached} Complete
+              Stage {lastStats.levelReached} Complete
             </span>
             <h2 className="mt-1.5 font-display text-3xl font-extrabold text-white">
               {lastStats.levelName} Cleared!
@@ -663,7 +664,7 @@ export const DeadAheadApp: React.FC<DeadAheadAppProps> = ({ onSwitchGame }) => {
 
             <div className="mt-5 grid grid-cols-3 gap-4 border-y border-slate-800 py-4">
               <div>
-                <div className="text-xs text-slate-400">Level Bonus</div>
+                <div className="text-xs text-slate-400">Stage Bonus</div>
                 <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-emerald-400">
                   +{(lastStats.levelBonus ?? 0).toLocaleString()}
                 </div>
@@ -688,7 +689,7 @@ export const DeadAheadApp: React.FC<DeadAheadAppProps> = ({ onSwitchGame }) => {
                 onClick={startNextLevel}
                 className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-6 font-display text-base font-bold text-slate-950 transition-colors hover:bg-emerald-400 whitespace-nowrap shrink-0"
               >
-                <span>Next Level ({lastStats.levelReached + 1})</span>
+                <span>Next Stage ({lastStats.levelReached + 1})</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
               <button
@@ -709,13 +710,14 @@ export const DeadAheadApp: React.FC<DeadAheadAppProps> = ({ onSwitchGame }) => {
           <div className="w-full max-w-lg rounded-2xl border border-amber-500/50 bg-slate-900 p-6 shadow-2xl sm:p-8">
             <div className="flex items-center gap-2 text-amber-400">
               <Trophy className="h-5 w-5" />
-              <span className="text-xs font-bold">All 5 Levels Complete</span>
+              <span className="text-xs font-bold">All {HIGHWAY_LEVELS.length} Stages Complete</span>
             </div>
             <h2 className="mt-2 font-display text-3xl font-extrabold text-white">
               Highway Champion!
             </h2>
             <p className="mt-2 text-sm text-slate-300">
-              You survived every oncoming overtake from Morning Savanna through Sunset Redline.
+              You survived every oncoming overtake and obstacle from {HIGHWAY_LEVELS[0].name} through{' '}
+              {HIGHWAY_LEVELS[HIGHWAY_LEVELS.length - 1].name}.
             </p>
 
             <div className="mt-5 grid grid-cols-3 gap-4 border-y border-slate-800 py-4">
@@ -766,7 +768,7 @@ export const DeadAheadApp: React.FC<DeadAheadAppProps> = ({ onSwitchGame }) => {
           <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl sm:p-8">
             <div className="flex items-center justify-between gap-4">
               <span className="text-xs font-semibold text-red-400">
-                Out of Lives · Level {lastStats.levelReached}
+                Out of Lives · Stage {lastStats.levelReached}
               </span>
               {lastStats.isNewBest && (
                 <span className="text-xs font-bold text-amber-400">New Personal Best</span>

@@ -52,8 +52,16 @@ interface TreeProp {
   shade: string;
 }
 
+interface RainDrop {
+  x: number;
+  y: number;
+  len: number;
+  speed: number;
+}
+
 const TREE_SHADES = ['#3F6212', '#4D7C0F', '#365314', '#4A6B2A'];
-const SEDAN_COLORS = ['#DC2626', '#2563EB', '#E2E8F0', '#D97706'];
+const SEDAN_COLORS = ['#B91C1C', '#1D4ED8', '#CBD5E1', '#B45309'];
+const MOTO_COLORS = ['#0284C7', '#DC2626', '#16A34A', '#F59E0B'];
 
 const getLevelConfig = (levelNum: number): HighwayLevelConfig =>
   HIGHWAY_LEVELS[Math.max(0, Math.min(HIGHWAY_LEVELS.length - 1, levelNum - 1))];
@@ -95,8 +103,8 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
     playerVx: 0,
     wheelAngle: 0,
     speedKmh: 162,
-    fuel: 95,
-    engineTemp: 45,
+    fuel: 96,
+    engineTemp: 44,
     hornCharge: 1,
     hornFlashTimer: 0,
     lastHornTrigger: 0,
@@ -119,6 +127,7 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
     nextId: 1,
     entities: [] as HighwayEntity[],
     trees: [] as TreeProp[],
+    rain: [] as RainDrop[],
     callouts: [] as HighwayCallout[],
     dust: [] as DustParticle[],
     lastHudSync: 0,
@@ -126,7 +135,6 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
     warningText: null as string | null,
   });
 
-  // Reset simulation on new run or advancing to next level
   useEffect(() => {
     const modeCfg = HIGHWAY_MODES[modeRef.current];
     const startLvl = modeRef.current === 'campaign' ? levelRef.current : 1;
@@ -169,7 +177,7 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
     s.warningText = null;
     s.dust = [];
 
-    // Recreate the iconic opening overtaking moment from the user's photo!
+    // Signature opening overtaking moment matching the photo
     s.entities = [
       {
         id: s.nextId++,
@@ -177,7 +185,7 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
         x: -0.36,
         targetX: -0.36,
         z: 112,
-        oncomingSpeed: 18 + (startLvl - 1) * 2.5,
+        oncomingSpeed: 18 + (startLvl - 1) * 2,
         halfWidth: 0.25,
         length: 9.5,
         alerted: false,
@@ -192,7 +200,7 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
         x: 0.34,
         targetX: 0.34,
         z: 126,
-        oncomingSpeed: 15 + (startLvl - 1) * 2,
+        oncomingSpeed: 15 + (startLvl - 1) * 1.6,
         halfWidth: 0.27,
         length: 12,
         alerted: false,
@@ -223,14 +231,14 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
         id: s.nextId++,
         text:
           modeRef.current === 'campaign'
-            ? `LEVEL ${lvlCfg.level} · ${lvlCfg.name.toUpperCase()}`
+            ? `STAGE ${lvlCfg.level} · ${lvlCfg.name.toUpperCase()}`
             : modeRef.current === 'sudden_death'
               ? '1-LIFE RUSH — ZERO MISTAKES'
               : 'ENDLESS HIGHWAY',
         subtext:
           modeRef.current === 'campaign'
-            ? `Reach ${lvlCfg.targetMeters} m · Avoid oncoming traffic`
-            : 'Steer right or press SPACE to blast the horn',
+            ? `Target ${lvlCfg.targetMeters} m · Avoid oncoming traffic & obstacles`
+            : 'Steer clear or press SPACE to blast the horn',
         tone: 'amber',
         age: 0,
         duration: 2.8,
@@ -239,18 +247,25 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
     ];
 
     const trees: TreeProp[] = [];
-    for (let i = 0; i < 34; i++) {
+    for (let i = 0; i < 36; i++) {
       const side: -1 | 1 = i % 2 === 0 ? -1 : 1;
       trees.push({
         side,
         offsetX: 1.85 + Math.random() * 3.1,
-        z: 10 + i * 5.2 + Math.random() * 3,
+        z: 10 + i * 5.0 + Math.random() * 3,
         height: 4.2 + Math.random() * 3.6,
         canopyW: 4.6 + Math.random() * 3.8,
         shade: TREE_SHADES[Math.floor(Math.random() * TREE_SHADES.length)],
       });
     }
     s.trees = trees;
+
+    s.rain = Array.from({ length: 70 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      len: 14 + Math.random() * 22,
+      speed: 0.85 + Math.random() * 0.75,
+    }));
   }, [runId, carryLives, carryScore]);
 
   useEffect(() => {
@@ -361,19 +376,16 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
       s.score += totalBonus;
       highwaySoundEngine.playLevelComplete();
       highwaySoundEngine.stop();
-      onLevelCompleteRef.current(
-        buildStats(`Cleared ${lvlCfg.name}!`, totalBonus),
-        s.lives
-      );
+      onLevelCompleteRef.current(buildStats(`Cleared ${lvlCfg.name}!`, totalBonus), s.lives);
     };
 
     const spawnWave = (lvlCfg: HighwayLevelConfig) => {
       const s = simRef.current;
-      const progression = (lvlCfg.level - 1) * 0.14;
+      const progression = (lvlCfg.level - 1) * 0.1;
       const roll = Math.random();
 
-      if (roll < lvlCfg.doubleOvertakeChance) {
-        // Classic bus + tanker side-by-side overtake squeeze
+      let cursor = lvlCfg.doubleOvertakeChance;
+      if (roll < cursor) {
         const busOnLeft = Math.random() < 0.7;
         const busX = busOnLeft ? -0.34 : 0.34;
         const tankerX = busOnLeft ? 0.36 : -0.36;
@@ -382,7 +394,7 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
           kind: 'bus',
           x: busX,
           targetX: busX,
-          z: 188,
+          z: 192,
           oncomingSpeed: 19 + progression * 14,
           halfWidth: 0.25,
           length: 9.5,
@@ -397,7 +409,7 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
           kind: 'tanker',
           x: tankerX,
           targetX: tankerX,
-          z: 198 + Math.random() * 18,
+          z: 202 + Math.random() * 18,
           oncomingSpeed: 15 + progression * 10,
           halfWidth: 0.27,
           length: 12,
@@ -407,14 +419,14 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
           variant: Math.floor(Math.random() * 2),
           animPhase: 0,
         });
-        if (Math.random() < 0.52) {
+        if (Math.random() < 0.5) {
           const pSide = Math.random() < 0.6 ? -1 : 1;
           s.entities.push({
             id: s.nextId++,
             kind: 'pedestrian',
             x: pSide * 1.05,
             targetX: pSide * 1.05,
-            z: 150 + Math.random() * 35,
+            z: 152 + Math.random() * 35,
             oncomingSpeed: 1.5,
             halfWidth: 0.1,
             length: 1.5,
@@ -425,15 +437,18 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
             animPhase: Math.random() * Math.PI * 2,
           });
         }
-      } else if (roll < lvlCfg.doubleOvertakeChance + lvlCfg.sedanChance) {
-        // Fast oncoming sedans weaving in either lane
+        return;
+      }
+
+      cursor += lvlCfg.sedanChance;
+      if (roll < cursor) {
         const laneX = Math.random() < 0.5 ? -0.35 : 0.35;
         s.entities.push({
           id: s.nextId++,
           kind: 'sedan',
           x: laneX,
           targetX: laneX,
-          z: 192,
+          z: 195,
           oncomingSpeed: 28 + progression * 16,
           halfWidth: 0.2,
           length: 4.5,
@@ -443,14 +458,63 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
           variant: Math.floor(Math.random() * SEDAN_COLORS.length),
           animPhase: 0,
         });
-      } else if (roll < lvlCfg.doubleOvertakeChance + lvlCfg.sedanChance + lvlCfg.goatChance) {
+        return;
+      }
+
+      cursor += lvlCfg.motoChance;
+      if (roll < cursor) {
+        // Fast oncoming lane-splitting motorcycle
+        const laneX = (Math.random() - 0.5) * 0.9;
+        s.entities.push({
+          id: s.nextId++,
+          kind: 'motorcycle',
+          x: laneX,
+          targetX: laneX,
+          z: 196,
+          oncomingSpeed: 33 + progression * 18,
+          halfWidth: 0.1,
+          length: 2.3,
+          alerted: false,
+          scored: false,
+          hit: false,
+          variant: Math.floor(Math.random() * MOTO_COLORS.length),
+          animPhase: Math.random() * Math.PI * 2,
+        });
+        return;
+      }
+
+      cursor += lvlCfg.obstacleChance;
+      if (roll < cursor) {
+        // Striped construction barrier or fallen timber log
+        const isBarrier = Math.random() < 0.55;
+        const laneX = (Math.random() - 0.5) * 1.15;
+        s.entities.push({
+          id: s.nextId++,
+          kind: isBarrier ? 'barrier' : 'log',
+          x: laneX,
+          targetX: laneX,
+          z: 174,
+          oncomingSpeed: 0,
+          halfWidth: isBarrier ? 0.21 : 0.24,
+          length: 1.8,
+          alerted: false,
+          scored: false,
+          hit: false,
+          variant: 0,
+          animPhase: 0,
+        });
+        return;
+      }
+
+      cursor += lvlCfg.goatChance;
+      if (roll < cursor) {
         const startSide = Math.random() < 0.5 ? -1 : 1;
         s.entities.push({
           id: s.nextId++,
           kind: 'goat',
           x: startSide * 0.72,
           targetX: startSide * 0.24,
-          z: 165,
+          z: 168,
           oncomingSpeed: 0.8,
           halfWidth: 0.13,
           length: 2,
@@ -460,10 +524,11 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
           variant: Math.floor(Math.random() * 2),
           animPhase: Math.random() * Math.PI * 2,
         });
-      } else if (
-        roll <
-        lvlCfg.doubleOvertakeChance + lvlCfg.sedanChance + lvlCfg.goatChance + lvlCfg.potholeChance
-      ) {
+        return;
+      }
+
+      cursor += lvlCfg.potholeChance;
+      if (roll < cursor) {
         s.entities.push({
           id: s.nextId++,
           kind: 'pothole',
@@ -479,43 +544,10 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
           variant: 0,
           animPhase: 0,
         });
-        const pSide = Math.random() < 0.5 ? -1 : 1;
-        s.entities.push({
-          id: s.nextId++,
-          kind: 'pedestrian',
-          x: pSide * 1.06,
-          targetX: pSide * 1.06,
-          z: 145,
-          oncomingSpeed: 1.3,
-          halfWidth: 0.1,
-          length: 1.5,
-          alerted: false,
-          scored: false,
-          hit: false,
-          variant: Math.floor(Math.random() * 3),
-          animPhase: Math.random() * Math.PI * 2,
-        });
-      } else if (roll < 0.9) {
-        // Single oncoming bus or tanker
-        const isBus = Math.random() < 0.58;
-        const laneX = Math.random() < 0.55 ? -0.34 : 0.34;
-        s.entities.push({
-          id: s.nextId++,
-          kind: isBus ? 'bus' : 'tanker',
-          x: laneX,
-          targetX: laneX,
-          z: 185,
-          oncomingSpeed: (isBus ? 21 : 16) + progression * 14,
-          halfWidth: isBus ? 0.25 : 0.27,
-          length: isBus ? 9.5 : 12,
-          alerted: false,
-          scored: false,
-          hit: false,
-          variant: Math.floor(Math.random() * 2),
-          animPhase: 0,
-        });
-      } else {
-        // Jerrycan fuel refill on shoulder
+        return;
+      }
+
+      if (Math.random() < 0.45 || s.fuel < 48) {
         const side = Math.random() < 0.5 ? -1 : 1;
         s.entities.push({
           id: s.nextId++,
@@ -532,23 +564,22 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
           variant: 0,
           animPhase: 0,
         });
-      }
-
-      if (s.fuel < 44 && Math.random() < 0.5) {
-        const fX = Math.random() < 0.5 ? -0.92 : 0.92;
+      } else {
+        const isBus = Math.random() < 0.56;
+        const laneX = Math.random() < 0.55 ? -0.34 : 0.34;
         s.entities.push({
           id: s.nextId++,
-          kind: 'fuel',
-          x: fX,
-          targetX: fX,
-          z: 155 + Math.random() * 30,
-          oncomingSpeed: 0,
-          halfWidth: 0.16,
-          length: 2.5,
+          kind: isBus ? 'bus' : 'tanker',
+          x: laneX,
+          targetX: laneX,
+          z: 185,
+          oncomingSpeed: (isBus ? 21 : 16) + progression * 14,
+          halfWidth: isBus ? 0.25 : 0.27,
+          length: isBus ? 9.5 : 12,
           alerted: false,
           scored: false,
           hit: false,
-          variant: 0,
+          variant: Math.floor(Math.random() * 2),
           animPhase: 0,
         });
       }
@@ -576,9 +607,9 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
             warnedCount++;
             s.hornsSaved++;
             s.score += 140;
-          } else if (ent.kind === 'bus' || ent.kind === 'sedan') {
+          } else if (ent.kind === 'bus' || ent.kind === 'sedan' || ent.kind === 'motorcycle') {
             ent.alerted = true;
-            ent.targetX = ent.x < 0 ? ent.x - 0.18 : ent.x + 0.18;
+            ent.targetX = ent.x < 0 ? ent.x - 0.22 : ent.x + 0.22;
             warnedCount++;
             s.score += 80;
           }
@@ -630,7 +661,7 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
 
       const playerMps = s.speedKmh / 3.6;
 
-      const grip = onDirt ? 3.9 : 5.5;
+      const grip = lvlCfg.palette.rain ? 4.4 : onDirt ? 3.9 : 5.5;
       const targetVx = steerInput * (onDirt ? 1.18 : 1.44);
       s.playerVx += (targetVx - s.playerVx) * Math.min(1, grip * dt * 2.1);
       s.playerX += s.playerVx * dt;
@@ -646,10 +677,10 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
       const targetWheel = steerInput * 0.68;
       s.wheelAngle += (targetWheel - s.wheelAngle) * Math.min(1, 9.5 * dt);
 
-      const fuelRate = (1.75 + (s.speedKmh > 182 ? 1.05 : 0)) * lvlCfg.fuelDrainMult;
+      const fuelRate = (1.72 + (s.speedKmh > 184 ? 1.0 : 0)) * lvlCfg.fuelDrainMult;
       s.fuel = Math.max(0, s.fuel - fuelRate * dt);
       if (s.fuel <= 0) {
-        endRun('Ran out of fuel before reaching the next town');
+        endRun('Ran out of fuel before reaching the next stage');
         return;
       }
 
@@ -671,26 +702,35 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
         });
       }
 
+      if (lvlCfg.palette.rain) {
+        for (const r of s.rain) {
+          r.y += r.speed * dt;
+          r.x -= 0.08 * dt;
+          if (r.y > 0.68) {
+            r.y = -0.05;
+            r.x = Math.random() * 1.1;
+          }
+        }
+      }
+
       const dz = playerMps * dt;
       s.distanceMeters += dz;
       s.levelDistanceMeters += dz;
       const speedBonus = s.speedKmh >= 178 ? 1.6 : 1.0;
       s.score += dz * 1.45 * speedBonus * modeCfg.scoreMult;
 
-      // Campaign level completion check
       if (modeRef.current === 'campaign' && s.levelDistanceMeters >= lvlCfg.targetMeters) {
         finishLevel();
         return;
       }
 
-      // Endless / 1-Life zone escalation every 850m
       if (modeRef.current !== 'campaign') {
-        const computedLevel = Math.min(HIGHWAY_LEVELS.length, 1 + Math.floor(s.distanceMeters / 850));
+        const computedLevel = Math.min(HIGHWAY_LEVELS.length, 1 + Math.floor(s.distanceMeters / 800));
         if (computedLevel > s.activeLevel) {
           s.activeLevel = computedLevel;
           const nextZone = getLevelConfig(computedLevel);
           highwaySoundEngine.playLevelComplete();
-          addCallout(`ZONE ${nextZone.level}: ${nextZone.name.toUpperCase()}`, 'sky', 'Traffic speed increased');
+          addCallout(`STAGE ${nextZone.level}: ${nextZone.name.toUpperCase()}`, 'sky', 'Traffic intensity increased');
         }
       }
 
@@ -707,7 +747,7 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
       s.spawnTimer -= dt * lvlCfg.density * (playerMps / 46);
       if (s.spawnTimer <= 0) {
         spawnWave(lvlCfg);
-        s.spawnTimer = 1.38 + Math.random() * 0.65;
+        s.spawnTimer = 1.32 + Math.random() * 0.6;
       }
 
       let warningText: string | null = null;
@@ -721,17 +761,26 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
         ent.z -= closingSpeed * dt;
 
         if (
-          (ent.kind === 'bus' || ent.kind === 'sedan' || ent.kind === 'tanker') &&
+          (ent.kind === 'bus' || ent.kind === 'sedan' || ent.kind === 'tanker' || ent.kind === 'motorcycle') &&
           ent.z > 8 &&
-          ent.z < 112 &&
-          Math.abs(ent.x - s.playerX) < 0.48
+          ent.z < 116 &&
+          Math.abs(ent.x - s.playerX) < 0.46
         ) {
           warningText =
-            ent.kind === 'sedan'
-              ? 'ONCOMING SEDAN — CHANGE LANE'
-              : ent.kind === 'bus'
-                ? 'ONCOMING BUS — STEER OR HONK'
-                : 'ONCOMING TANKER AHEAD';
+            ent.kind === 'motorcycle'
+              ? 'ONCOMING MOTORCYCLE — CHANGE LANE'
+              : ent.kind === 'sedan'
+                ? 'ONCOMING CAR — STEER CLEAR'
+                : ent.kind === 'bus'
+                  ? 'ONCOMING BUS — STEER OR HONK'
+                  : 'ONCOMING TANKER AHEAD';
+        } else if (
+          (ent.kind === 'barrier' || ent.kind === 'log') &&
+          ent.z > 8 &&
+          ent.z < 92 &&
+          Math.abs(ent.x - s.playerX) < 0.36
+        ) {
+          warningText = ent.kind === 'barrier' ? 'ROAD BARRIER AHEAD' : 'FALLEN LOG ON ROAD';
         } else if (
           ent.kind === 'pedestrian' &&
           ent.z > 6 &&
@@ -747,13 +796,12 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
         }
 
         const dx = Math.abs(s.playerX - ent.x);
-        const hitHalfW = ent.halfWidth + 0.14;
+        const hitHalfW = ent.halfWidth + 0.135;
 
-        // Close-pass dodge bonus
         if (
           !ent.scored &&
           !ent.hit &&
-          (ent.kind === 'bus' || ent.kind === 'tanker' || ent.kind === 'sedan') &&
+          (ent.kind === 'bus' || ent.kind === 'tanker' || ent.kind === 'sedan' || ent.kind === 'motorcycle') &&
           ent.z < 0 &&
           ent.z > -14 &&
           dx >= hitHalfW &&
@@ -769,7 +817,6 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
           addCallout('CLEAN DODGE!', 'emerald', `+${bonus} · Streak x${s.streak}`);
         }
 
-        // Collision check
         if (!ent.hit && ent.z <= 4.2 && ent.z >= -ent.length * 0.35 && dx < hitHalfW) {
           if (ent.kind === 'fuel') {
             ent.hit = true;
@@ -801,7 +848,10 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
               const reasonMap: Record<string, string> = {
                 bus: 'Head-on collision with an overtaking coach bus',
                 tanker: 'Collided with an oncoming tanker rig',
-                sedan: 'Slammed into a speeding oncoming sedan',
+                sedan: 'Slammed into a speeding oncoming car',
+                motorcycle: 'Collided with an oncoming motorcycle',
+                barrier: 'Crashed into a highway barricade',
+                log: 'Struck fallen timber across the road',
                 pedestrian: 'Failed to clear a pedestrian on the shoulder',
                 goat: 'Struck livestock crossing the rural road',
               };
@@ -812,9 +862,9 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
             addCallout(
               `-1 LIFE (${s.lives} LEFT)`,
               'red',
-              ent.kind === 'pedestrian' || ent.kind === 'goat'
-                ? 'Honk to clear the road ahead'
-                : 'Watch oncoming lane changes'
+              ent.kind === 'barrier' || ent.kind === 'log'
+                ? 'Steer around road obstacles'
+                : 'Watch oncoming vehicles & honk'
             );
           }
         }
@@ -870,7 +920,7 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
 
       const horizonY = height * 0.36;
 
-      // Sky gradient shifts with level palette
+      // Sky gradient
       const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
       skyGrad.addColorStop(0, pal.skyTop);
       skyGrad.addColorStop(0.55, pal.skyMid);
@@ -878,17 +928,46 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
       ctx.fillStyle = skyGrad;
       ctx.fillRect(-30, -30, width + 60, horizonY + 40);
 
-      // Soft puffy clouds
-      for (let i = 0; i < 8; i++) {
-        const cx = ((i * 230 + timeSec * (4 + (i % 3) * 2)) % (width + 320)) - 160;
-        const cy = horizonY * (0.18 + (i % 4) * 0.17);
-        const r = 34 + (i % 3) * 18;
-        ctx.fillStyle =
-          s.activeLevel === 5
-            ? 'rgba(254, 215, 170, 0.36)'
-            : i % 2 === 0
-              ? 'rgba(255,255,255,0.72)'
-              : 'rgba(226,232,240,0.62)';
+      // Night stars in Stage 9
+      if (pal.night) {
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.72)';
+        for (let i = 0; i < 42; i++) {
+          const sx = ((i * 97) % 100) / 100 * width;
+          const sy = ((i * 53) % 80) / 100 * horizonY;
+          ctx.fillRect(sx, sy, i % 5 === 0 ? 2 : 1.2, i % 5 === 0 ? 2 : 1.2);
+        }
+      }
+
+      // Dramatic sun glow on Amber Dust / Sunset / Dawn stages
+      if (pal.sunGlow) {
+        const sunGrad = ctx.createRadialGradient(
+          width * 0.5,
+          horizonY - 8,
+          10,
+          width * 0.5,
+          horizonY - 8,
+          Math.min(width, height) * 0.42
+        );
+        sunGrad.addColorStop(0, pal.sunGlow);
+        sunGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = sunGrad;
+        ctx.fillRect(0, 0, width, horizonY + 40);
+      }
+
+      // Layered realistic clouds
+      for (let i = 0; i < 9; i++) {
+        const cx = ((i * 220 + timeSec * (3.5 + (i % 3) * 2)) % (width + 360)) - 180;
+        const cy = horizonY * (0.16 + (i % 4) * 0.17);
+        const r = 32 + (i % 3) * 18;
+        ctx.fillStyle = pal.night
+          ? 'rgba(30, 41, 59, 0.42)'
+          : pal.rain
+            ? 'rgba(51, 65, 85, 0.65)'
+            : pal.sunGlow
+              ? 'rgba(254, 215, 170, 0.34)'
+              : i % 2 === 0
+                ? 'rgba(255,255,255,0.7)'
+                : 'rgba(226,232,240,0.58)';
         ctx.beginPath();
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
         ctx.arc(cx + r * 0.9, cy + 5, r * 0.78, 0, Math.PI * 2);
@@ -927,7 +1006,7 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
 
       const maxZ = 205;
       const minZ = 1.6;
-      const strips = 40;
+      const strips = 44;
       const scroll = s.distanceMeters;
 
       for (let i = strips - 1; i >= 0; i--) {
@@ -935,7 +1014,7 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
         const z2 = minZ * Math.pow(maxZ / minZ, (i + 1) / strips);
 
         const dirtShade = Math.floor((z1 + scroll) / 6) % 2 === 0 ? pal.dirtEven : pal.dirtOdd;
-        const roadShade = Math.floor((z1 + scroll) / 8) % 2 === 0 ? '#8B9198' : '#80878F';
+        const roadShade = Math.floor((z1 + scroll) / 8) % 2 === 0 ? pal.roadEven : pal.roadOdd;
 
         const d1L = project(-1.42, z1, 0);
         const d1R = project(1.42, z1, 0);
@@ -965,12 +1044,13 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
         ctx.closePath();
         ctx.fill();
 
+        // Dark tire wear tracks
         [-0.36, 0.36].forEach((lane) => {
           const t1a = project(lane - 0.14, z1, 0);
           const t1b = project(lane + 0.14, z1, 0);
           const t2a = project(lane - 0.14, z2, 0);
           const t2b = project(lane + 0.14, z2, 0);
-          ctx.fillStyle = 'rgba(30, 41, 59, 0.16)';
+          ctx.fillStyle = pal.rain ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.18)';
           ctx.beginPath();
           ctx.moveTo(t1a.x, t1a.y);
           ctx.lineTo(t1b.x, t1b.y);
@@ -992,6 +1072,13 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
         }
       }
 
+      // Soft horizon atmospheric haze blending road into distance
+      const hazeGrad = ctx.createLinearGradient(0, horizonY - 12, 0, horizonY + height * 0.16);
+      hazeGrad.addColorStop(0, pal.hazeColor);
+      hazeGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = hazeGrad;
+      ctx.fillRect(0, horizonY - 12, width, height * 0.16 + 12);
+
       // Trees
       const sortedTrees = [...s.trees].sort((a, b) => b.z - a.z);
       for (const tree of sortedTrees) {
@@ -1001,9 +1088,9 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
         const cw = tree.canopyW * base.scale;
         if (cw < 4) continue;
 
-        ctx.fillStyle = '#4A3B2C';
+        ctx.fillStyle = pal.night ? '#111827' : '#3E3226';
         ctx.fillRect(base.x - Math.max(1, cw * 0.06), base.y - h * 0.72, Math.max(2, cw * 0.12), h * 0.72);
-        ctx.fillStyle = tree.shade;
+        ctx.fillStyle = pal.night ? '#0F1A14' : tree.shade;
         ctx.beginPath();
         ctx.ellipse(base.x, base.y - h * 0.76, cw * 0.52, h * 0.32, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -1015,47 +1102,65 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
         ctx.fill();
       }
 
-      // Entities back -> front
+      // Draw entities back -> front
       const sortedEnts = [...s.entities].sort((a, b) => b.z - a.z);
       for (const ent of sortedEnts) {
         if (ent.z < 1.8 || ent.z > maxZ) continue;
         const base = project(ent.x, ent.z, 0);
         const w = ent.halfWidth * (roadHalfMeters * 2) * base.scale;
 
+        // Atmospheric distance opacity fade
+        const fogFade = ent.z > 140 ? Math.max(0.28, 1 - (ent.z - 140) / 85) : 1;
+        ctx.save();
+        ctx.globalAlpha = fogFade;
+
+        // Soft radial contact shadow
+        if (ent.kind !== 'pothole') {
+          const shGrad = ctx.createRadialGradient(base.x, base.y + 2, w * 0.08, base.x, base.y + 2, w * 0.66);
+          shGrad.addColorStop(0, 'rgba(15, 23, 42, 0.55)');
+          shGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+          ctx.fillStyle = shGrad;
+          ctx.beginPath();
+          ctx.ellipse(base.x, base.y + 2, w * 0.66, Math.max(2, w * 0.14), 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        const drawHeadlightGlow = (lx: number, ly: number, rad: number) => {
+          const gl = ctx.createRadialGradient(lx, ly, 1, lx, ly, rad);
+          gl.addColorStop(0, 'rgba(255, 255, 240, 0.98)');
+          gl.addColorStop(0.4, pal.night || pal.rain ? 'rgba(253, 224, 71, 0.65)' : 'rgba(253, 224, 71, 0.35)');
+          gl.addColorStop(1, 'rgba(253, 224, 71, 0)');
+          ctx.fillStyle = gl;
+          ctx.beginPath();
+          ctx.arc(lx, ly, rad, 0, Math.PI * 2);
+          ctx.fill();
+        };
+
         if (ent.kind === 'bus') {
           const bh = 3.25 * base.scale;
           const left = base.x - w * 0.5;
           const top = base.y - bh;
 
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
-          ctx.beginPath();
-          ctx.ellipse(base.x, base.y + 2, w * 0.55, Math.max(2, bh * 0.08), 0, 0, Math.PI * 2);
-          ctx.fill();
-
           ctx.fillStyle = '#0F172A';
           ctx.fillRect(left + w * 0.08, base.y - bh * 0.14, w * 0.16, bh * 0.16);
           ctx.fillRect(left + w * 0.76, base.y - bh * 0.14, w * 0.16, bh * 0.16);
 
-          ctx.fillStyle = '#F8FAFC';
+          const bodyGrad = ctx.createLinearGradient(left, top, left + w, base.y);
+          bodyGrad.addColorStop(0, '#FFFFFF');
+          bodyGrad.addColorStop(0.55, '#E2E8F0');
+          bodyGrad.addColorStop(1, '#94A3B8');
+          ctx.fillStyle = bodyGrad;
           ctx.beginPath();
           ctx.roundRect(left, top, w, bh * 0.9, Math.max(2, w * 0.12));
           ctx.fill();
-          ctx.strokeStyle = '#94A3B8';
-          ctx.lineWidth = Math.max(0.8, base.scale * 0.03);
-          ctx.stroke();
 
-          ctx.fillStyle = '#1E293B';
+          const winGrad = ctx.createLinearGradient(left, top, left + w, top + bh * 0.5);
+          winGrad.addColorStop(0, '#0B1120');
+          winGrad.addColorStop(0.45, '#334155');
+          winGrad.addColorStop(1, '#0F172A');
+          ctx.fillStyle = winGrad;
           ctx.beginPath();
           ctx.roundRect(left + w * 0.08, top + bh * 0.11, w * 0.84, bh * 0.42, Math.max(2, w * 0.06));
-          ctx.fill();
-
-          ctx.fillStyle = 'rgba(203, 213, 225, 0.25)';
-          ctx.beginPath();
-          ctx.moveTo(left + w * 0.18, top + bh * 0.12);
-          ctx.lineTo(left + w * 0.42, top + bh * 0.12);
-          ctx.lineTo(left + w * 0.24, top + bh * 0.52);
-          ctx.lineTo(left + w * 0.1, top + bh * 0.52);
-          ctx.closePath();
           ctx.fill();
 
           ctx.strokeStyle = '#F8FAFC';
@@ -1072,21 +1177,14 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
           ctx.fillStyle = '#1E293B';
           ctx.fillRect(left + w * 0.12, top + bh * 0.72, w * 0.76, bh * 0.11);
 
-          const flash = ent.z < 95 && Math.floor(timeSec * 10) % 2 === 0;
-          ctx.fillStyle = flash || ent.alerted ? '#FEF08A' : '#E2E8F0';
-          ctx.fillRect(left + w * 0.09, top + bh * 0.62, w * 0.16, bh * 0.08);
-          ctx.fillRect(left + w * 0.75, top + bh * 0.62, w * 0.16, bh * 0.08);
+          drawHeadlightGlow(left + w * 0.17, top + bh * 0.65, w * (pal.night || pal.rain ? 0.36 : 0.2));
+          drawHeadlightGlow(left + w * 0.83, top + bh * 0.65, w * (pal.night || pal.rain ? 0.36 : 0.2));
         } else if (ent.kind === 'tanker') {
           const th = 3.55 * base.scale;
           const left = base.x - w * 0.5;
           const top = base.y - th;
 
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
-          ctx.beginPath();
-          ctx.ellipse(base.x, base.y + 2, w * 0.56, Math.max(2, th * 0.08), 0, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.fillStyle = '#E2E8F0';
+          ctx.fillStyle = '#CBD5E1';
           ctx.beginPath();
           ctx.ellipse(base.x - w * 0.18, top + th * 0.46, w * 0.45, th * 0.36, 0, 0, Math.PI * 2);
           ctx.fill();
@@ -1095,11 +1193,18 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
           ctx.fillRect(left + w * 0.08, base.y - th * 0.15, w * 0.18, th * 0.17);
           ctx.fillRect(left + w * 0.74, base.y - th * 0.15, w * 0.18, th * 0.17);
 
-          ctx.fillStyle = '#F1F5F9';
+          const cabGrad = ctx.createLinearGradient(left, top, left + w, base.y);
+          cabGrad.addColorStop(0, '#F8FAFC');
+          cabGrad.addColorStop(1, '#94A3B8');
+          ctx.fillStyle = cabGrad;
           ctx.beginPath();
           ctx.roundRect(left, top + th * 0.18, w, th * 0.72, Math.max(2, w * 0.08));
           ctx.fill();
-          ctx.fillStyle = '#991B1B';
+
+          const redGrad = ctx.createLinearGradient(left, top, left + w, top + th * 0.28);
+          redGrad.addColorStop(0, '#DC2626');
+          redGrad.addColorStop(1, '#7F1D1D');
+          ctx.fillStyle = redGrad;
           ctx.beginPath();
           ctx.roundRect(left + w * 0.03, top, w * 0.94, th * 0.28, Math.max(2, w * 0.12));
           ctx.fill();
@@ -1109,32 +1214,30 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
 
           ctx.fillStyle = '#334155';
           ctx.fillRect(left + w * 0.18, top + th * 0.56, w * 0.64, th * 0.24);
-          ctx.strokeStyle = '#94A3B8';
+          ctx.strokeStyle = '#CBD5E1';
           ctx.lineWidth = Math.max(1, base.scale * 0.04);
           ctx.beginPath();
           ctx.moveTo(left + w * 0.22, top + th * 0.66);
           ctx.lineTo(left + w * 0.78, top + th * 0.72);
           ctx.stroke();
 
-          ctx.fillStyle = '#FDE68A';
-          ctx.fillRect(left + w * 0.08, top + th * 0.73, w * 0.15, th * 0.08);
-          ctx.fillRect(left + w * 0.77, top + th * 0.73, w * 0.15, th * 0.08);
+          drawHeadlightGlow(left + w * 0.15, top + th * 0.76, w * (pal.night || pal.rain ? 0.36 : 0.2));
+          drawHeadlightGlow(left + w * 0.85, top + th * 0.76, w * (pal.night || pal.rain ? 0.36 : 0.2));
         } else if (ent.kind === 'sedan') {
           const ch = 1.55 * base.scale;
           const left = base.x - w * 0.5;
           const top = base.y - ch;
           const bodyColor = SEDAN_COLORS[ent.variant % SEDAN_COLORS.length];
 
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.38)';
-          ctx.beginPath();
-          ctx.ellipse(base.x, base.y + 2, w * 0.56, Math.max(2, ch * 0.1), 0, 0, Math.PI * 2);
-          ctx.fill();
-
           ctx.fillStyle = '#0F172A';
           ctx.fillRect(left + w * 0.06, base.y - ch * 0.22, w * 0.16, ch * 0.24);
           ctx.fillRect(left + w * 0.78, base.y - ch * 0.22, w * 0.16, ch * 0.24);
 
-          ctx.fillStyle = bodyColor;
+          const carGrad = ctx.createLinearGradient(left, top, left, base.y);
+          carGrad.addColorStop(0, '#FFFFFF');
+          carGrad.addColorStop(0.28, bodyColor);
+          carGrad.addColorStop(1, '#0F172A');
+          ctx.fillStyle = carGrad;
           ctx.beginPath();
           ctx.roundRect(left, top + ch * 0.34, w, ch * 0.52, Math.max(2, w * 0.08));
           ctx.fill();
@@ -1144,23 +1247,92 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
 
           ctx.fillStyle = '#1E293B';
           ctx.fillRect(left + w * 0.2, top + ch * 0.12, w * 0.6, ch * 0.22);
-
-          ctx.fillStyle = '#1E293B';
           ctx.fillRect(left + w * 0.28, top + ch * 0.56, w * 0.44, ch * 0.16);
 
-          ctx.fillStyle = '#FEF08A';
-          ctx.fillRect(left + w * 0.08, top + ch * 0.48, w * 0.16, ch * 0.14);
-          ctx.fillRect(left + w * 0.76, top + ch * 0.48, w * 0.16, ch * 0.14);
+          drawHeadlightGlow(left + w * 0.16, top + ch * 0.54, w * (pal.night || pal.rain ? 0.38 : 0.22));
+          drawHeadlightGlow(left + w * 0.84, top + ch * 0.54, w * (pal.night || pal.rain ? 0.38 : 0.22));
+        } else if (ent.kind === 'motorcycle') {
+          const mh = 1.62 * base.scale;
+          const mw = w;
+          // Front tire
+          ctx.fillStyle = '#090D16';
+          ctx.beginPath();
+          ctx.roundRect(base.x - mw * 0.16, base.y - mh * 0.45, mw * 0.32, mh * 0.45, Math.max(2, mw * 0.08));
+          ctx.fill();
+          // Forks
+          ctx.strokeStyle = '#CBD5E1';
+          ctx.lineWidth = Math.max(1, base.scale * 0.045);
+          ctx.beginPath();
+          ctx.moveTo(base.x - mw * 0.2, base.y - mh * 0.22);
+          ctx.lineTo(base.x - mw * 0.12, base.y - mh * 0.58);
+          ctx.moveTo(base.x + mw * 0.2, base.y - mh * 0.22);
+          ctx.lineTo(base.x + mw * 0.12, base.y - mh * 0.58);
+          ctx.stroke();
+          // Fairing & handlebars
+          ctx.fillStyle = MOTO_COLORS[ent.variant % MOTO_COLORS.length];
+          ctx.beginPath();
+          ctx.ellipse(base.x, base.y - mh * 0.54, mw * 0.34, mh * 0.16, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#0F172A';
+          ctx.lineWidth = Math.max(1.5, base.scale * 0.055);
+          ctx.beginPath();
+          ctx.moveTo(base.x - mw * 0.52, base.y - mh * 0.62);
+          ctx.lineTo(base.x + mw * 0.52, base.y - mh * 0.62);
+          ctx.stroke();
+          // Rider & helmet
+          ctx.fillStyle = '#1E293B';
+          ctx.beginPath();
+          ctx.roundRect(base.x - mw * 0.3, base.y - mh * 0.85, mw * 0.6, mh * 0.32, Math.max(2, mw * 0.14));
+          ctx.fill();
+          ctx.fillStyle = '#F8FAFC';
+          ctx.beginPath();
+          ctx.arc(base.x, base.y - mh * 0.92, Math.max(2, mw * 0.22), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#0F172A';
+          ctx.fillRect(base.x - mw * 0.16, base.y - mh * 0.95, mw * 0.32, mh * 0.08);
+          drawHeadlightGlow(base.x, base.y - mh * 0.52, mw * (pal.night || pal.rain ? 0.68 : 0.45));
+        } else if (ent.kind === 'barrier') {
+          const bh = 1.2 * base.scale;
+          const left = base.x - w * 0.5;
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(left + w * 0.1, base.y - bh * 0.72, w * 0.08, bh * 0.72);
+          ctx.fillRect(left + w * 0.82, base.y - bh * 0.72, w * 0.08, bh * 0.72);
+          [0.86, 0.54].forEach((frac) => {
+            const py = base.y - bh * frac;
+            ctx.fillStyle = '#F8FAFC';
+            ctx.fillRect(left, py, w, bh * 0.22);
+            ctx.fillStyle = '#DC2626';
+            for (let stripe = 0; stripe < 4; stripe++) {
+              ctx.fillRect(left + stripe * (w * 0.26), py, w * 0.12, bh * 0.22);
+            }
+          });
+          const flash = Math.floor(timeSec * 6) % 2 === 0;
+          ctx.fillStyle = flash ? '#FDE047' : '#F59E0B';
+          ctx.beginPath();
+          ctx.arc(left + w * 0.16, base.y - bh * 0.94, Math.max(2, w * 0.06), 0, Math.PI * 2);
+          ctx.arc(left + w * 0.84, base.y - bh * 0.94, Math.max(2, w * 0.06), 0, Math.PI * 2);
+          ctx.fill();
+        } else if (ent.kind === 'log') {
+          const lh = 0.55 * base.scale;
+          const left = base.x - w * 0.5;
+          const logGrad = ctx.createLinearGradient(left, base.y - lh, left, base.y);
+          logGrad.addColorStop(0, '#B45309');
+          logGrad.addColorStop(0.5, '#78350F');
+          logGrad.addColorStop(1, '#451A03');
+          ctx.fillStyle = logGrad;
+          ctx.beginPath();
+          ctx.roundRect(left, base.y - lh, w, lh, Math.max(2, lh * 0.45));
+          ctx.fill();
+          ctx.fillStyle = '#D97706';
+          ctx.beginPath();
+          ctx.ellipse(left + lh * 0.28, base.y - lh * 0.5, Math.max(2, lh * 0.26), lh * 0.42, 0, 0, Math.PI * 2);
+          ctx.ellipse(left + w - lh * 0.28, base.y - lh * 0.5, Math.max(2, lh * 0.26), lh * 0.42, 0, 0, Math.PI * 2);
+          ctx.fill();
         } else if (ent.kind === 'pedestrian') {
           const ph = 1.78 * base.scale;
           const bob = Math.sin(ent.animPhase) * ph * 0.04;
           const shirtColors = ['#F8FAFC', '#FACC15', '#38BDF8'];
           const shirt = shirtColors[ent.variant % shirtColors.length];
-
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
-          ctx.beginPath();
-          ctx.ellipse(base.x, base.y + 1, Math.max(2, ph * 0.22), Math.max(1, ph * 0.06), 0, 0, Math.PI * 2);
-          ctx.fill();
 
           ctx.fillStyle = '#1E293B';
           ctx.fillRect(base.x - ph * 0.1, base.y - ph * 0.42, ph * 0.08, ph * 0.42);
@@ -1195,7 +1367,7 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
           ctx.fill();
         } else if (ent.kind === 'pothole') {
           const pw = 1.45 * base.scale;
-          ctx.fillStyle = '#1E293B';
+          ctx.fillStyle = '#0F172A';
           ctx.beginPath();
           ctx.ellipse(base.x, base.y, pw * 0.55, Math.max(2, pw * 0.16), 0, 0, Math.PI * 2);
           ctx.fill();
@@ -1207,7 +1379,7 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
           const floatY = Math.sin(timeSec * 5.2) * fh * 0.12;
           const cy = base.y - fh * 0.65 + floatY;
 
-          ctx.fillStyle = 'rgba(34, 197, 94, 0.24)';
+          ctx.fillStyle = 'rgba(34, 197, 94, 0.28)';
           ctx.beginPath();
           ctx.arc(base.x, cy, fh * 0.68, 0, Math.PI * 2);
           ctx.fill();
@@ -1219,8 +1391,11 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
           ctx.fillStyle = '#FEF08A';
           ctx.fillRect(base.x - fh * 0.18, cy - fh * 0.08, fh * 0.36, fh * 0.16);
         }
+
+        ctx.restore();
       }
 
+      // Dust particles
       for (const p of s.dust) {
         const alpha = 1 - p.life / p.maxLife;
         ctx.save();
@@ -1232,6 +1407,21 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
         ctx.restore();
       }
 
+      // Monsoon rain streaks on windshield (Stage 8)
+      if (pal.rain) {
+        ctx.strokeStyle = 'rgba(226, 232, 240, 0.42)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (const r of s.rain) {
+          const rx = r.x * width;
+          const ry = r.y * height;
+          ctx.moveTo(rx, ry);
+          ctx.lineTo(rx - 4, ry + r.len);
+        }
+        ctx.stroke();
+      }
+
+      // High-beam flash
       if (s.hornFlashTimer > 0) {
         const fa = (s.hornFlashTimer / 0.42) * 0.24;
         ctx.fillStyle = `rgba(254, 249, 195, ${fa})`;
@@ -1240,7 +1430,7 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
 
       ctx.restore();
 
-      drawCabDashboard(ctx, width, height, timeSec);
+      drawCabDashboard(ctx, width, height, timeSec, Boolean(pal.rain));
 
       for (const c of s.callouts) {
         const progress = c.age / c.duration;
@@ -1287,13 +1477,20 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
       unitText: string,
       highlightMax?: boolean
     ) => {
-      ctx.fillStyle = '#090D16';
+      // Metallic bezel
+      const bezelGrad = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+      bezelGrad.addColorStop(0, '#64748B');
+      bezelGrad.addColorStop(0.5, '#1E293B');
+      bezelGrad.addColorStop(1, '#475569');
+      ctx.fillStyle = bezelGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 1.05, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#070A12';
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = Math.max(1.5, r * 0.05);
-      ctx.stroke();
 
       const startAng = Math.PI * 0.78;
       const sweep = Math.PI * 1.44;
@@ -1331,26 +1528,50 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
       ctx.lineTo(cx + Math.cos(nAng) * r * 0.78, cy + Math.sin(nAng) * r * 0.78);
       ctx.stroke();
 
-      ctx.fillStyle = '#1E293B';
+      ctx.fillStyle = '#334155';
       ctx.beginPath();
       ctx.arc(cx, cy, r * 0.11, 0, Math.PI * 2);
       ctx.fill();
+
+      // Subtle glass sheen arc
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.94, Math.PI * 1.05, Math.PI * 1.9);
+      ctx.fill();
     };
 
-    const drawCabDashboard = (ctx: CanvasRenderingContext2D, width: number, height: number, timeSec: number) => {
+    const drawCabDashboard = (
+      ctx: CanvasRenderingContext2D,
+      width: number,
+      height: number,
+      timeSec: number,
+      raining: boolean
+    ) => {
       const s = simRef.current;
       const u = Math.max(0.7, Math.min(1.32, Math.min(width / 980, height / 620)));
 
+      // Windshield wiper (sweeps actively in Monsoon Squall!)
+      ctx.save();
       ctx.strokeStyle = '#0F172A';
       ctx.lineWidth = 7 * u;
       ctx.lineCap = 'round';
+      const pivotX = width * 0.18;
+      const pivotY = height * 0.65;
+      const sweepAng = raining ? -Math.PI * 0.18 + Math.sin(timeSec * 5.2) * 0.72 : -Math.PI * 0.06;
+      ctx.translate(pivotX, pivotY);
+      ctx.rotate(sweepAng);
       ctx.beginPath();
-      ctx.moveTo(width * 0.04, height * 0.65);
-      ctx.lineTo(width * 0.32, height * 0.62);
+      ctx.moveTo(-22 * u, 0);
+      ctx.lineTo(155 * u, 0);
       ctx.stroke();
+      ctx.restore();
 
       const dashTop = height * 0.61;
-      ctx.fillStyle = '#0B0F17';
+      const dashGrad = ctx.createLinearGradient(0, dashTop, 0, height);
+      dashGrad.addColorStop(0, '#18202C');
+      dashGrad.addColorStop(0.28, '#0B0F17');
+      dashGrad.addColorStop(1, '#04060A');
+      ctx.fillStyle = dashGrad;
       ctx.beginPath();
       ctx.moveTo(-10, height + 10);
       ctx.lineTo(-10, dashTop + 26 * u);
@@ -1359,7 +1580,7 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
       ctx.closePath();
       ctx.fill();
 
-      ctx.strokeStyle = '#1E293B';
+      ctx.strokeStyle = '#2A3444';
       ctx.lineWidth = 3 * u;
       ctx.beginPath();
       ctx.moveTo(0, dashTop + 26 * u);
@@ -1372,18 +1593,18 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
       const clusterH = 165 * u;
 
       ctx.fillStyle = '#06090F';
-      ctx.strokeStyle = '#1E293B';
+      ctx.strokeStyle = '#263141';
       ctx.lineWidth = 2.5 * u;
       ctx.beginPath();
       ctx.roundRect(cx - clusterW * 0.5, clusterY - clusterH * 0.5, clusterW, clusterH, 22 * u);
       ctx.fill();
       ctx.stroke();
 
-      const rpmNorm = 0.25 + ((s.speedKmh - 95) / 120) * 0.55;
+      const rpmNorm = 0.25 + ((s.speedKmh - 95) / 128) * 0.56;
       drawAnalogDial(ctx, cx - 148 * u, clusterY + 8 * u, 62 * u, '0', '35', 10, rpmNorm, 'x100r/min', false);
 
-      const spdNorm = s.speedKmh / 200;
-      drawAnalogDial(ctx, cx + 148 * u, clusterY + 8 * u, 62 * u, '0', '200', 10, spdNorm, 'km/h', true);
+      const spdNorm = s.speedKmh / 220;
+      drawAnalogDial(ctx, cx + 148 * u, clusterY + 8 * u, 62 * u, '0', '220', 10, spdNorm, 'km/h', true);
 
       const stripW = 94 * u;
       ctx.fillStyle = '#1E293B';
@@ -1398,7 +1619,7 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
       ctx.roundRect(cx - 52 * u, clusterY - 46 * u, 104 * u, 36 * u, 6 * u);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = s.speedKmh >= 178 ? '#F87171' : '#38BDF8';
+      ctx.fillStyle = s.speedKmh >= 182 ? '#F87171' : '#38BDF8';
       ctx.textAlign = 'center';
       ctx.font = `700 ${Math.round(18 * u)}px "JetBrains Mono", monospace`;
       ctx.fillText(`${Math.round(s.speedKmh)}`, cx, clusterY - 21 * u);
@@ -1431,13 +1652,13 @@ export const HighwayGameCanvas: React.FC<HighwayGameCanvasProps> = ({
       ctx.translate(cx, height * 0.99);
       ctx.rotate(s.wheelAngle * 0.52);
 
-      ctx.strokeStyle = '#171C26';
+      ctx.strokeStyle = '#141923';
       ctx.lineWidth = 34 * u;
       ctx.beginPath();
       ctx.arc(0, 22 * u, 285 * u, Math.PI * 1.12, Math.PI * 1.88);
       ctx.stroke();
 
-      ctx.strokeStyle = '#2B3445';
+      ctx.strokeStyle = '#313C4E';
       ctx.lineWidth = 4 * u;
       ctx.beginPath();
       ctx.arc(0, 22 * u, 272 * u, Math.PI * 1.16, Math.PI * 1.84);

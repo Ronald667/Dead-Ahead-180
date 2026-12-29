@@ -424,8 +424,8 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
 
                 <p className="mt-3 max-w-xl text-sm leading-relaxed text-slate-300 sm:text-base">
                   You are cruising at 63 km/h behind a truck carrying an irresistible ramp of
-                  wooden planks. Dodge bridge traffic, line up dead-center on the timber, pull
-                  mid-air tricks, and finish each stunt before your tires hit the asphalt.
+                  wooden planks. Dodge oncoming cars, other motorcycles, barricades, and fallen logs,
+                  line up dead-center on the timber, pull mid-air tricks, and stick the landing.
                 </p>
 
                 {/* Difficulty Segmented Control */}

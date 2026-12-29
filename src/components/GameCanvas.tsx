@@ -301,49 +301,77 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
         if (roll < cfg.lumberRatio) {
           kind = 'lumber_truck';
-        } else if (roll < cfg.lumberRatio + 0.26) {
+        } else if (roll < cfg.lumberRatio + 0.14) {
+          kind = 'oncoming_car';
+        } else if (roll < cfg.lumberRatio + 0.27) {
+          kind = 'oncoming_moto';
+        } else if (roll < cfg.lumberRatio + 0.4) {
           kind = 'sedan';
-        } else if (roll < cfg.lumberRatio + 0.44) {
+        } else if (roll < cfg.lumberRatio + 0.48) {
           kind = 'van';
         } else if (roll < cfg.lumberRatio + 0.56) {
+          kind = 'barrier';
+        } else if (roll < cfg.lumberRatio + 0.63) {
+          kind = 'log';
+        } else if (roll < cfg.lumberRatio + 0.7) {
           kind = 'cone';
         } else if (s.integrity < s.maxIntegrity && roll > 0.9) {
           kind = 'wrench';
         } else {
-          kind = 'sedan';
+          kind = 'oncoming_car';
         }
 
         // Prevent impossible 2-wide solid wall without a lumber truck or open lane
-        if (i === 1 && count === 2 && kind !== 'lumber_truck' && kind !== 'wrench' && Math.random() < 0.55) {
+        if (i === 1 && count === 2 && kind !== 'lumber_truck' && kind !== 'wrench' && kind !== 'oncoming_moto' && Math.random() < 0.55) {
           kind = 'lumber_truck';
         }
 
+        // Negative speed = coming straight toward the player motorcycle!
         const speedMps =
-          kind === 'cone' || kind === 'wrench'
+          kind === 'cone' || kind === 'wrench' || kind === 'barrier' || kind === 'log'
             ? 0
-            : kind === 'lumber_truck'
-              ? 13 + Math.random() * 5 + progression * 5
-              : 14 + Math.random() * 7 + progression * 6;
+            : kind === 'oncoming_car'
+              ? -(14 + Math.random() * 8 + progression * 7)
+              : kind === 'oncoming_moto'
+                ? -(18 + Math.random() * 9 + progression * 8)
+                : kind === 'lumber_truck'
+                  ? 13 + Math.random() * 5 + progression * 5
+                  : 14 + Math.random() * 7 + progression * 6;
 
         const halfWidth =
           kind === 'lumber_truck'
             ? 0.25
             : kind === 'van'
               ? 0.24
-              : kind === 'sedan'
+              : kind === 'sedan' || kind === 'oncoming_car'
                 ? 0.2
-                : kind === 'cone'
-                  ? 0.1
-                  : 0.13;
+                : kind === 'barrier'
+                  ? 0.22
+                  : kind === 'log'
+                    ? 0.24
+                    : kind === 'oncoming_moto'
+                      ? 0.1
+                      : kind === 'cone'
+                        ? 0.1
+                        : 0.13;
 
-        const length = kind === 'lumber_truck' ? 6.2 : kind === 'van' ? 5.2 : kind === 'sedan' ? 4.2 : 1.5;
+        const length =
+          kind === 'lumber_truck'
+            ? 6.2
+            : kind === 'van'
+              ? 5.2
+              : kind === 'sedan' || kind === 'oncoming_car'
+                ? 4.2
+                : kind === 'oncoming_moto'
+                  ? 2.2
+                  : 1.5;
 
         s.traffic.push({
           id: s.nextId++,
           kind,
           x: laneX,
           targetX: laneX,
-          z: 145 + i * (14 + Math.random() * 14),
+          z: 148 + i * (14 + Math.random() * 14),
           speed: speedMps,
           halfWidth,
           length,
@@ -640,12 +668,20 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
               }
             }
           } else if (ent.kind !== 'lumber_truck') {
-            // Solid traffic or cone collision when flying below vehicle roof height
-            const obstacleHeight = ent.kind === 'cone' ? 0.75 : ent.kind === 'van' ? 2.35 : 1.75;
+            // Solid traffic or road obstacle collision when flying below obstacle height
+            const obstacleHeight =
+              ent.kind === 'cone' || ent.kind === 'log'
+                ? 0.72
+                : ent.kind === 'barrier'
+                  ? 1.1
+                  : ent.kind === 'oncoming_moto'
+                    ? 1.65
+                    : ent.kind === 'van'
+                      ? 2.35
+                      : 1.75;
             if (s.height < obstacleHeight && s.invulnTimer <= 0) {
               ent.used = true;
-              const damage = ent.kind === 'cone' ? 1 : 1;
-              s.integrity -= damage;
+              s.integrity -= 1;
               s.invulnTimer = 1.3;
               s.combo = 1;
               s.rampChain = 0;
@@ -658,6 +694,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 const reasonMap: Record<TrafficKind, string> = {
                   sedan: 'Slammed into a sedan instead of a lumber truck',
                   van: 'Rear-ended a delivery van on the bridge',
+                  oncoming_car: 'Head-on collision with an oncoming car',
+                  oncoming_moto: 'Collided with an oncoming motorcycle',
+                  barrier: 'Crashed into a bridge construction barrier',
+                  log: 'Clipped fallen timber logs across the lane',
                   cone: 'Clipped a hazard cone at high speed',
                   lumber_truck: 'Missed the planks',
                   wrench: 'Wrench collision',
@@ -666,7 +706,19 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
                 return;
               }
               soundEngine.playCrash();
-              addCallout(ent.kind === 'cone' ? 'HIT CONE!' : 'TRAFFIC IMPACT!', 'red', 'Watch your lane');
+              const calloutText =
+                ent.kind === 'oncoming_moto'
+                  ? 'HIT ONCOMING BIKE!'
+                  : ent.kind === 'oncoming_car'
+                    ? 'HEAD-ON CAR HIT!'
+                    : ent.kind === 'barrier'
+                      ? 'HIT BARRIER!'
+                      : ent.kind === 'log'
+                        ? 'HIT FALLEN LOG!'
+                        : ent.kind === 'cone'
+                          ? 'HIT CONE!'
+                          : 'TRAFFIC IMPACT!';
+              addCallout(calloutText, 'red', 'Avoid oncoming vehicles & obstacles');
             }
           }
         }
@@ -985,18 +1037,34 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
             ? 1.9 * base.scale
             : ent.kind === 'van'
               ? 2.25 * base.scale
-              : ent.kind === 'sedan'
-                ? 1.48 * base.scale
-                : ent.kind === 'cone'
-                  ? 0.72 * base.scale
-                  : 0.9 * base.scale;
+              : ent.kind === 'sedan' || ent.kind === 'oncoming_car'
+                ? 1.5 * base.scale
+                : ent.kind === 'oncoming_moto'
+                  ? 1.55 * base.scale
+                  : ent.kind === 'barrier'
+                    ? 1.15 * base.scale
+                    : ent.kind === 'log'
+                      ? 0.52 * base.scale
+                      : ent.kind === 'cone'
+                        ? 0.72 * base.scale
+                        : 0.9 * base.scale;
 
         if (w < 2) continue;
 
-        // Ground shadow
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.38)';
+        // Soft photorealistic contact shadow
+        const shadowGrad = ctx.createRadialGradient(
+          base.x,
+          base.y + 2,
+          w * 0.1,
+          base.x,
+          base.y + 2,
+          w * 1.16
+        );
+        shadowGrad.addColorStop(0, 'rgba(15, 23, 42, 0.52)');
+        shadowGrad.addColorStop(1, 'rgba(15, 23, 42, 0)');
+        ctx.fillStyle = shadowGrad;
         ctx.beginPath();
-        ctx.ellipse(base.x, base.y + 2, w * 1.08, Math.max(2, h * 0.12), 0, 0, Math.PI * 2);
+        ctx.ellipse(base.x, base.y + 2, w * 1.16, Math.max(2, h * 0.16), 0, 0, Math.PI * 2);
         ctx.fill();
 
         if (ent.kind === 'lumber_truck') {
@@ -1120,6 +1188,145 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           ctx.fillStyle = '#EF4444';
           ctx.fillRect(left + cw * 0.06, top + h * 0.42, cw * 0.14, h * 0.14);
           ctx.fillRect(left + cw * 0.8, top + h * 0.42, cw * 0.14, h * 0.14);
+        } else if (ent.kind === 'oncoming_car') {
+          const left = base.x - w;
+          const top = base.y - h;
+          const cw = w * 2;
+          // Tires
+          ctx.fillStyle = '#0B0F17';
+          ctx.fillRect(left + cw * 0.05, base.y - h * 0.22, cw * 0.16, h * 0.24);
+          ctx.fillRect(left + cw * 0.79, base.y - h * 0.22, cw * 0.16, h * 0.24);
+          // Metallic shaded car body
+          const carGrad = ctx.createLinearGradient(left, top, left, base.y);
+          carGrad.addColorStop(0, '#FFFFFF');
+          carGrad.addColorStop(0.28, ent.color);
+          carGrad.addColorStop(1, '#0F172A');
+          ctx.fillStyle = carGrad;
+          ctx.beginPath();
+          ctx.roundRect(left, top + h * 0.3, cw, h * 0.56, Math.max(2, cw * 0.09));
+          ctx.fill();
+          ctx.beginPath();
+          ctx.roundRect(left + cw * 0.13, top + h * 0.04, cw * 0.74, h * 0.34, Math.max(2, cw * 0.08));
+          ctx.fill();
+          // Windshield with diagonal reflection glare
+          const winGrad = ctx.createLinearGradient(left, top, left + cw, top + h * 0.32);
+          winGrad.addColorStop(0, '#0F172A');
+          winGrad.addColorStop(0.55, '#334155');
+          winGrad.addColorStop(1, '#0B1120');
+          ctx.fillStyle = winGrad;
+          ctx.fillRect(left + cw * 0.19, top + h * 0.1, cw * 0.62, h * 0.2);
+          // Front chrome grille
+          ctx.fillStyle = '#1E293B';
+          ctx.fillRect(left + cw * 0.28, top + h * 0.55, cw * 0.44, h * 0.16);
+          ctx.strokeStyle = '#CBD5E1';
+          ctx.lineWidth = Math.max(0.8, base.scale * 0.025);
+          ctx.strokeRect(left + cw * 0.28, top + h * 0.55, cw * 0.44, h * 0.16);
+          // Bright oncoming headlight bloom
+          [left + cw * 0.14, left + cw * 0.86].forEach((lx) => {
+            const glow = ctx.createRadialGradient(lx, top + h * 0.53, 1, lx, top + h * 0.53, cw * 0.22);
+            glow.addColorStop(0, 'rgba(255, 251, 235, 0.95)');
+            glow.addColorStop(0.45, 'rgba(253, 224, 71, 0.45)');
+            glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
+            ctx.fillStyle = glow;
+            ctx.beginPath();
+            ctx.arc(lx, top + h * 0.53, cw * 0.22, 0, Math.PI * 2);
+            ctx.fill();
+          });
+        } else if (ent.kind === 'oncoming_moto') {
+          const mh = h;
+          const mw = w * 2;
+          // Front rubber tire
+          ctx.fillStyle = '#090D16';
+          ctx.beginPath();
+          ctx.roundRect(base.x - mw * 0.14, base.y - mh * 0.44, mw * 0.28, mh * 0.44, Math.max(2, mw * 0.08));
+          ctx.fill();
+          // Front metallic forks
+          ctx.strokeStyle = '#CBD5E1';
+          ctx.lineWidth = Math.max(1.2, base.scale * 0.045);
+          ctx.beginPath();
+          ctx.moveTo(base.x - mw * 0.18, base.y - mh * 0.22);
+          ctx.lineTo(base.x - mw * 0.12, base.y - mh * 0.58);
+          ctx.moveTo(base.x + mw * 0.18, base.y - mh * 0.22);
+          ctx.lineTo(base.x + mw * 0.12, base.y - mh * 0.58);
+          ctx.stroke();
+          // Fairing + handlebars
+          ctx.fillStyle = ent.color;
+          ctx.beginPath();
+          ctx.ellipse(base.x, base.y - mh * 0.54, mw * 0.34, mh * 0.16, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#0F172A';
+          ctx.lineWidth = Math.max(1.5, base.scale * 0.055);
+          ctx.beginPath();
+          ctx.moveTo(base.x - mw * 0.48, base.y - mh * 0.62);
+          ctx.lineTo(base.x + mw * 0.48, base.y - mh * 0.62);
+          ctx.stroke();
+          // Rider jacket & helmet with visor reflection
+          ctx.fillStyle = '#1E293B';
+          ctx.beginPath();
+          ctx.roundRect(base.x - mw * 0.3, base.y - mh * 0.84, mw * 0.6, mh * 0.32, Math.max(2, mw * 0.14));
+          ctx.fill();
+          ctx.fillStyle = '#F8FAFC';
+          ctx.beginPath();
+          ctx.arc(base.x, base.y - mh * 0.92, Math.max(2, mw * 0.22), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#0F172A';
+          ctx.fillRect(base.x - mw * 0.16, base.y - mh * 0.95, mw * 0.32, mh * 0.08);
+          // Single bright oncoming headlight beam
+          const hGlow = ctx.createRadialGradient(
+            base.x,
+            base.y - mh * 0.52,
+            1,
+            base.x,
+            base.y - mh * 0.52,
+            mw * 0.52
+          );
+          hGlow.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+          hGlow.addColorStop(0.35, 'rgba(253, 224, 71, 0.55)');
+          hGlow.addColorStop(1, 'rgba(253, 224, 71, 0)');
+          ctx.fillStyle = hGlow;
+          ctx.beginPath();
+          ctx.arc(base.x, base.y - mh * 0.52, mw * 0.52, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (ent.kind === 'barrier') {
+          const left = base.x - w;
+          const bw = w * 2;
+          // Steel legs
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(left + bw * 0.1, base.y - h * 0.72, bw * 0.08, h * 0.72);
+          ctx.fillRect(left + bw * 0.82, base.y - h * 0.72, bw * 0.08, h * 0.72);
+          // Striped red/white barricade planks
+          [0.86, 0.54].forEach((frac) => {
+            const py = base.y - h * frac;
+            ctx.fillStyle = '#F8FAFC';
+            ctx.fillRect(left, py, bw, h * 0.22);
+            ctx.fillStyle = '#DC2626';
+            for (let stripe = 0; stripe < 4; stripe++) {
+              ctx.fillRect(left + stripe * (bw * 0.26), py, bw * 0.12, h * 0.22);
+            }
+          });
+          // Amber flashing warning beacons
+          const flash = Math.floor(timeSec * 6) % 2 === 0;
+          ctx.fillStyle = flash ? '#FDE047' : '#F59E0B';
+          ctx.beginPath();
+          ctx.arc(left + bw * 0.16, base.y - h * 0.94, Math.max(2, bw * 0.06), 0, Math.PI * 2);
+          ctx.arc(left + bw * 0.84, base.y - h * 0.94, Math.max(2, bw * 0.06), 0, Math.PI * 2);
+          ctx.fill();
+        } else if (ent.kind === 'log') {
+          const left = base.x - w;
+          const bw = w * 2;
+          const logGrad = ctx.createLinearGradient(left, base.y - h, left, base.y);
+          logGrad.addColorStop(0, '#B45309');
+          logGrad.addColorStop(0.45, '#92400E');
+          logGrad.addColorStop(1, '#451A03');
+          ctx.fillStyle = logGrad;
+          ctx.beginPath();
+          ctx.roundRect(left, base.y - h, bw, h, Math.max(2, h * 0.45));
+          ctx.fill();
+          ctx.fillStyle = '#D97706';
+          ctx.beginPath();
+          ctx.ellipse(left + h * 0.3, base.y - h * 0.5, Math.max(2, h * 0.3), h * 0.44, 0, 0, Math.PI * 2);
+          ctx.ellipse(left + bw - h * 0.3, base.y - h * 0.5, Math.max(2, h * 0.3), h * 0.44, 0, 0, Math.PI * 2);
+          ctx.fill();
         } else if (ent.kind === 'cone') {
           ctx.fillStyle = '#EA580C';
           ctx.beginPath();

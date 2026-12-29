@@ -2,7 +2,16 @@ export type GameState = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
 
 export type Difficulty = 'chill' | 'rush' | 'chaos';
 
-export type TrafficKind = 'lumber_truck' | 'sedan' | 'van' | 'cone' | 'wrench';
+export type TrafficKind =
+  | 'lumber_truck'
+  | 'sedan'
+  | 'van'
+  | 'oncoming_car'
+  | 'oncoming_moto'
+  | 'barrier'
+  | 'log'
+  | 'cone'
+  | 'wrench';
 
 export type StuntType = 'NO_HANDER' | 'SUPERMAN' | 'BARSPIN' | 'WHEELIE_TUCK' | 'TWIST_360';
 
