@@ -4,17 +4,34 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeftRight, Pause, Play, RotateCcw, Volume2, VolumeX, Wrench } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Camera,
+  Clock,
+  Flame,
+  Megaphone,
+  Pause,
+  Play,
+  RotateCcw,
+  Volume2,
+  VolumeX,
+  Wrench,
+} from 'lucide-react';
 import { soundEngine } from './audio/soundEngine';
 import { DeadAheadApp } from './components/DeadAheadApp';
 import { GameCanvas } from './components/GameCanvas';
 import { OfflineBanner, PWAInstallButton } from './components/PWAInstallButton';
 import {
+  BIKE_CONFIGS,
+  BikeId,
+  CameraMode,
   DIFFICULTY_CONFIGS,
   Difficulty,
   GameState,
   HudSnapshot,
   RunStats,
+  WEATHER_CONFIGS,
+  WeatherId,
 } from './types/game';
 
 const ORIGIN_IMAGE_SRC = '/assets/aistudio/1796723202914_b6fc4335.jpg';
@@ -34,6 +51,9 @@ const readStoredNumber = (key: string): number => {
 function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [difficulty, setDifficulty] = useState<Difficulty>('rush');
+  const [bike, setBike] = useState<BikeId>('street');
+  const [weather, setWeather] = useState<WeatherId>('sunny');
+  const [cameraMode, setCameraMode] = useState<CameraMode>('fpv');
   const [runId, setRunId] = useState<number>(1);
   const [muted, setMuted] = useState<boolean>(false);
   const [imageFailed, setImageFailed] = useState<boolean>(false);
@@ -46,10 +66,19 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
     score: 0,
     bestScore: 0,
     distanceMeters: 0,
+    stage: 1,
     speedKmh: 63,
+    gear: 2,
     combo: 1,
+    closeCalls: 0,
     integrity: 3,
     maxIntegrity: 3,
+    nitro: 65,
+    nitroActive: false,
+    wheelieActive: false,
+    drafting: false,
+    slowMoActive: false,
+    hornReady: true,
     isAirborne: false,
     airTime: 0,
     airHeight: 0,
@@ -66,6 +95,10 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
     right: false,
     throttle: false,
     brake: false,
+    nitro: false,
+    wheelie: false,
+    slowMo: false,
+    hornTrigger: 0,
     stuntTrigger: 0,
   });
 
@@ -127,7 +160,7 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
     setGameState('GAME_OVER');
   }, []);
 
-  // Global keyboard shortcuts for Pause & quick restart
+  // Global keyboard shortcuts for Pause, Camera, & quick restart
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape' || e.code === 'KeyP') {
@@ -135,6 +168,8 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
           e.preventDefault();
           togglePause();
         }
+      } else if (e.code === 'KeyC' && !e.repeat) {
+        setCameraMode((prev) => (prev === 'fpv' ? 'chase' : 'fpv'));
       } else if (
         e.code === 'Enter' &&
         (gameState === 'TITLE_MENU' || gameState === 'GAME_OVER') &&
@@ -155,7 +190,14 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
     };
   }, []);
 
-  const setTouchFlag = (key: 'left' | 'right' | 'throttle' | 'brake', value: boolean) => {
+  const toggleCameraMode = useCallback(() => {
+    setCameraMode((prev) => (prev === 'fpv' ? 'chase' : 'fpv'));
+  }, []);
+
+  const setTouchFlag = (
+    key: 'left' | 'right' | 'throttle' | 'brake' | 'nitro' | 'wheelie' | 'slowMo',
+    value: boolean
+  ) => {
     setTouchControls((prev) => (prev[key] === value ? prev : { ...prev, [key]: value }));
   };
 
@@ -163,16 +205,23 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
     setTouchControls((prev) => ({ ...prev, stuntTrigger: prev.stuntTrigger + 1 }));
   };
 
+  const triggerTouchHorn = () => {
+    setTouchControls((prev) => ({ ...prev, hornTrigger: prev.hornTrigger + 1 }));
+  };
+
   const activeConfig = DIFFICULTY_CONFIGS[difficulty];
   const integrityPercent = Math.round((hud.integrity / Math.max(1, hud.maxIntegrity)) * 100);
 
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-slate-950 text-slate-100 select-none">
-      {/* Live 60FPS First-Person Bridge Canvas */}
+      {/* Live 3D WebGL PBR Bridge Canvas */}
       <div className="absolute inset-0">
         <GameCanvas
           gameState={gameState}
           difficulty={difficulty}
+          bike={bike}
+          weather={weather}
+          cameraMode={cameraMode}
           runId={runId}
           bestScore={bestScore}
           touchControls={touchControls}
@@ -206,6 +255,15 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
                 ·
               </span>
               <div className="hidden items-baseline gap-1.5 sm:flex">
+                <span className="text-xs font-medium text-slate-400">Stage</span>
+                <span className="font-mono text-base font-bold tabular-nums text-sky-400">
+                  {hud.stage}
+                </span>
+              </div>
+              <span className="hidden text-slate-600 md:inline" aria-hidden="true">
+                ·
+              </span>
+              <div className="hidden items-baseline gap-1.5 md:flex">
                 <span className="text-xs font-medium text-slate-400">Distance</span>
                 <span className="font-mono text-base font-semibold tabular-nums text-slate-200">
                   {hud.distanceMeters.toLocaleString()} m
@@ -213,28 +271,45 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
               </div>
             </div>
 
-            {/* Center Integrity Bar + Text State (Non-hue-only) */}
-            <div className="hidden items-center gap-3 md:flex">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
+            {/* Center Nitro + Integrity Bars (Non-hue-only) */}
+            <div className="hidden items-center gap-4 lg:flex">
+              <div className="flex items-center gap-2 text-xs font-medium text-slate-300">
+                <Flame
+                  className={`h-3.5 w-3.5 ${hud.nitroActive ? 'text-sky-300' : 'text-sky-500'}`}
+                  aria-hidden="true"
+                />
+                <span>Nitro</span>
+                <div className="h-2 w-20 overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className={`h-full transition-all duration-75 ${
+                      hud.nitroActive ? 'bg-amber-300' : 'bg-sky-400'
+                    }`}
+                    style={{ width: `${hud.nitro}%` }}
+                  />
+                </div>
+                <span className="w-8 font-mono tabular-nums text-white">{hud.nitro}%</span>
+              </div>
+
+              <div className="flex items-center gap-2 text-xs font-medium text-slate-300">
                 <Wrench className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-                <span>Bike Integrity</span>
+                <span>Bike</span>
                 <span className="font-mono tabular-nums text-white">
                   {hud.integrity}/{hud.maxIntegrity} ({integrityPercent}%)
                 </span>
-              </div>
-              <div className="flex items-center gap-1" aria-label={`Bike integrity ${hud.integrity} of ${hud.maxIntegrity}`}>
-                {Array.from({ length: hud.maxIntegrity }).map((_, i) => (
-                  <div
-                    key={i}
-                    className={`h-2.5 w-6 rounded-sm transition-colors ${
-                      i < hud.integrity
-                        ? hud.integrity === 1
-                          ? 'bg-red-500'
-                          : 'bg-emerald-400'
-                        : 'bg-slate-800'
-                    }`}
-                  />
-                ))}
+                <div className="flex items-center gap-1" aria-label={`Bike integrity ${hud.integrity} of ${hud.maxIntegrity}`}>
+                  {Array.from({ length: hud.maxIntegrity }).map((_, i) => (
+                    <div
+                      key={i}
+                      className={`h-2.5 w-5 rounded-sm transition-colors ${
+                        i < hud.integrity
+                          ? hud.integrity === 1
+                            ? 'bg-red-500'
+                            : 'bg-emerald-400'
+                          : 'bg-slate-800'
+                      }`}
+                    />
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -242,9 +317,18 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
             <div className="pointer-events-auto flex items-center gap-2 shrink-0">
               <button
                 type="button"
+                onClick={toggleCameraMode}
+                aria-label={`Switch camera view (current: ${cameraMode === 'fpv' ? 'Cockpit' : 'Chase'})`}
+                className="flex h-10 items-center gap-1.5 rounded-lg bg-slate-900/90 px-3 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-sky-400 whitespace-nowrap shrink-0"
+              >
+                <Camera className="h-3.5 w-3.5 text-sky-400" />
+                <span className="hidden sm:inline">{cameraMode === 'fpv' ? 'Cockpit' : 'Chase'}</span>
+              </button>
+              <button
+                type="button"
                 onClick={toggleMute}
                 aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-                className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-900/80 text-slate-200 transition-colors hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-sky-400"
+                className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-900/90 text-slate-200 transition-colors hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-sky-400"
               >
                 {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
               </button>
@@ -269,10 +353,10 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
             </div>
           </header>
 
-          {/* Subtle Intrusive Thought / Mid-Air Trick Bar */}
-          <div className="pointer-events-none absolute inset-x-0 top-14 z-10 flex flex-col items-center px-4">
+          {/* Subtle Intrusive Thought / Mid-Air Trick / Drafting / Slow-Mo Bar */}
+          <div className="pointer-events-none absolute inset-x-0 top-14 z-10 flex flex-col items-center gap-1.5 px-4">
             {hud.isAirborne ? (
-              <div className="mt-1 flex flex-col items-center gap-1.5 rounded-lg bg-slate-950/75 px-4 py-2 backdrop-blur-sm">
+              <div className="mt-1 flex flex-col items-center gap-1.5 rounded-lg border border-slate-700/60 bg-slate-950/88 px-4 py-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-sky-300">
                   <span>AIR TIME {hud.airTime.toFixed(1)}s</span>
                   <span aria-hidden="true">·</span>
@@ -290,6 +374,19 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
                     />
                   </div>
                 )}
+              </div>
+            ) : hud.slowMoActive ? (
+              <div className="mt-1 flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-950/90 px-3.5 py-1 text-xs font-semibold text-amber-200">
+                <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Slow Motion Active</span>
+              </div>
+            ) : hud.drafting ? (
+              <div className="mt-1 rounded-lg border border-emerald-400/50 bg-emerald-950/90 px-3.5 py-1 text-xs font-semibold text-emerald-200">
+                Slipstream Drafting · Charging Nitro
+              </div>
+            ) : hud.wheelieActive ? (
+              <div className="mt-1 rounded-lg border border-sky-400/40 bg-sky-950/90 px-3.5 py-1 text-xs font-semibold text-sky-200">
+                Wheelie Active · Building Score &amp; Nitro
               </div>
             ) : (
               <p className="mt-1 text-center text-xs font-medium text-slate-100/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)] sm:text-sm">
@@ -323,7 +420,7 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
               </button>
             </div>
 
-            <div className="pointer-events-auto flex items-center gap-2">
+            <div className="pointer-events-auto flex items-center gap-1.5">
               {hud.isAirborne ? (
                 <button
                   type="button"
@@ -336,13 +433,47 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
                 <>
                   <button
                     type="button"
-                    onPointerDown={() => setTouchFlag('brake', true)}
-                    onPointerUp={() => setTouchFlag('brake', false)}
-                    onPointerLeave={() => setTouchFlag('brake', false)}
-                    onPointerCancel={() => setTouchFlag('brake', false)}
-                    className="flex h-12 w-14 items-center justify-center rounded-xl bg-slate-900/80 text-xs font-bold text-slate-200 active:bg-red-600"
+                    onPointerDown={triggerTouchHorn}
+                    aria-label="Horn"
+                    className={`flex h-12 w-11 items-center justify-center rounded-xl ${
+                      hud.hornReady ? 'bg-amber-400 text-slate-950' : 'bg-slate-800/80 text-slate-500'
+                    }`}
                   >
-                    Brake
+                    <Megaphone className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={() => setTouchFlag('slowMo', true)}
+                    onPointerUp={() => setTouchFlag('slowMo', false)}
+                    onPointerLeave={() => setTouchFlag('slowMo', false)}
+                    onPointerCancel={() => setTouchFlag('slowMo', false)}
+                    className={`flex h-12 w-11 items-center justify-center rounded-xl text-[11px] font-bold ${
+                      hud.slowMoActive
+                        ? 'bg-amber-400 text-slate-950'
+                        : 'bg-slate-900/90 text-slate-200 active:bg-amber-400 active:text-slate-950'
+                    }`}
+                  >
+                    Slow
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={() => setTouchFlag('wheelie', true)}
+                    onPointerUp={() => setTouchFlag('wheelie', false)}
+                    onPointerLeave={() => setTouchFlag('wheelie', false)}
+                    onPointerCancel={() => setTouchFlag('wheelie', false)}
+                    className="flex h-12 w-12 items-center justify-center rounded-xl bg-slate-900/90 text-[11px] font-bold text-slate-200 active:bg-sky-600"
+                  >
+                    Lift
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={() => setTouchFlag('nitro', true)}
+                    onPointerUp={() => setTouchFlag('nitro', false)}
+                    onPointerLeave={() => setTouchFlag('nitro', false)}
+                    onPointerCancel={() => setTouchFlag('nitro', false)}
+                    className="flex h-12 w-12 items-center justify-center rounded-xl bg-sky-500 text-[11px] font-bold text-slate-950 active:bg-amber-400"
+                  >
+                    Nitro
                   </button>
                   <button
                     type="button"
@@ -350,7 +481,7 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
                     onPointerUp={() => setTouchFlag('throttle', false)}
                     onPointerLeave={() => setTouchFlag('throttle', false)}
                     onPointerCancel={() => setTouchFlag('throttle', false)}
-                    className="flex h-12 items-center justify-center rounded-xl bg-sky-500 px-4 text-sm font-bold text-slate-950 active:bg-sky-400"
+                    className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500 text-xs font-bold text-slate-950 active:bg-emerald-400"
                   >
                     Gas
                   </button>
@@ -360,12 +491,22 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
           </div>
 
           {/* Subtle Desktop Control Hint Footer */}
-          <div className="pointer-events-none absolute bottom-3 left-6 z-10 hidden items-center gap-2 text-xs text-slate-200/80 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] md:flex">
-            <span>A / D or Arrows: Steer</span>
+          <div className="pointer-events-none absolute bottom-3 left-6 z-10 hidden items-center gap-2 text-xs text-slate-200/85 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] md:flex">
+            <span>A / D: Steer</span>
             <span aria-hidden="true">·</span>
-            <span>W / Up: Throttle</span>
+            <span>W / S: Gas / Brake</span>
             <span aria-hidden="true">·</span>
-            <span>Space (Mid-Air): Pull Stunt</span>
+            <span>Shift: Nitro</span>
+            <span aria-hidden="true">·</span>
+            <span>Q: Wheelie</span>
+            <span aria-hidden="true">·</span>
+            <span>H: Horn</span>
+            <span aria-hidden="true">·</span>
+            <span>C: Camera</span>
+            <span aria-hidden="true">·</span>
+            <span>F: Slow-Mo</span>
+            <span aria-hidden="true">·</span>
+            <span>Space (Air): Stunt</span>
             <span aria-hidden="true">·</span>
             <span>P: Pause</span>
           </div>
@@ -374,7 +515,7 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
 
       {/* TITLE MENU */}
       {gameState === 'TITLE_MENU' && (
-        <main className="relative z-30 flex h-full w-full items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm sm:p-8">
+        <main className="relative z-30 flex h-full w-full items-center justify-center overflow-y-auto bg-slate-950/88 p-4 sm:p-8">
           <div className="grid w-full max-w-5xl grid-cols-1 items-stretch overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl lg:grid-cols-12">
             {/* Left Column: The User's Original Bridge Photo */}
             <div className="relative min-h-64 bg-slate-950 lg:col-span-5">
@@ -429,11 +570,11 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
                 </p>
 
                 {/* Difficulty Segmented Control */}
-                <div className="mt-6">
+                <div className="mt-5">
                   <label className="block text-xs font-semibold text-slate-400">
-                    Select Traffic Pace
+                    Traffic Pace
                   </label>
-                  <div className="mt-2 grid grid-cols-3 gap-1.5 rounded-xl bg-slate-950 p-1.5">
+                  <div className="mt-1.5 grid grid-cols-3 gap-1.5 rounded-xl bg-slate-950 p-1.5">
                     {(Object.keys(DIFFICULTY_CONFIGS) as Difficulty[]).map((key) => {
                       const cfg = DIFFICULTY_CONFIGS[key];
                       const active = difficulty === key;
@@ -442,7 +583,7 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
                           key={key}
                           type="button"
                           onClick={() => setDifficulty(key)}
-                          className={`rounded-lg px-3 py-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-400 sm:text-sm ${
+                          className={`rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-400 sm:text-sm ${
                             active
                               ? 'bg-sky-500 text-slate-950 shadow-sm'
                               : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
@@ -453,22 +594,101 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
                       );
                     })}
                   </div>
-                  <p className="mt-2 text-xs text-slate-400">{activeConfig.summary}</p>
+                  <p className="mt-1.5 text-xs text-slate-400">{activeConfig.summary}</p>
                 </div>
 
-                {/* Controls Breakdown */}
-                <div className="mt-6 grid grid-cols-1 gap-3 border-t border-slate-800 pt-5 text-xs text-slate-300 sm:grid-cols-3">
+                {/* Bike & Weather Selectors */}
+                <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <div className="font-semibold text-white">Steer & Line Up</div>
-                    <div className="mt-0.5 text-slate-400">A / D or Left / Right</div>
+                    <label className="block text-xs font-semibold text-slate-400">Motorcycle</label>
+                    <div className="mt-1.5 grid grid-cols-3 gap-1 rounded-xl bg-slate-950 p-1">
+                      {(Object.keys(BIKE_CONFIGS) as BikeId[]).map((id) => {
+                        const b = BIKE_CONFIGS[id];
+                        const active = bike === id;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => setBike(id)}
+                            className={`rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-amber-400 ${
+                              active
+                                ? 'bg-amber-400 text-slate-950'
+                                : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                            }`}
+                          >
+                            {b.label.split(' ')[0]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-400">{BIKE_CONFIGS[bike].summary}</p>
                   </div>
+
                   <div>
-                    <div className="font-semibold text-white">Throttle & Brake</div>
-                    <div className="mt-0.5 text-slate-400">W / S or Up / Down</div>
+                    <label className="block text-xs font-semibold text-slate-400">Weather</label>
+                    <div className="mt-1.5 grid grid-cols-4 gap-1 rounded-xl bg-slate-950 p-1">
+                      {(Object.keys(WEATHER_CONFIGS) as WeatherId[]).map((id) => {
+                        const w = WEATHER_CONFIGS[id];
+                        const active = weather === id;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => setWeather(id)}
+                            className={`rounded-lg px-1.5 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                              active
+                                ? 'bg-slate-200 text-slate-950'
+                                : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                            }`}
+                          >
+                            {w.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-400">
+                      {weather === 'rain'
+                        ? 'Wet reflections & rain streaks'
+                        : weather === 'night'
+                          ? 'Lit bridge lamps & headlight beams'
+                          : weather === 'sunset'
+                            ? 'Golden sun shafts & haze'
+                            : 'Crisp blue sky & mountain haze'}
+                    </p>
                   </div>
-                  <div>
-                    <div className="font-semibold text-white">Mid-Air Stunts</div>
-                    <div className="mt-0.5 text-slate-400">Spacebar while airborne</div>
+                </div>
+
+                {/* Camera View & Controls Breakdown */}
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-4 text-xs text-slate-300">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-slate-400">Camera</span>
+                    <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-950 p-1">
+                      <button
+                        type="button"
+                        onClick={() => setCameraMode('fpv')}
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                          cameraMode === 'fpv'
+                            ? 'bg-sky-500 text-slate-950'
+                            : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                        }`}
+                      >
+                        Cockpit (FPV)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCameraMode('chase')}
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                          cameraMode === 'chase'
+                            ? 'bg-sky-500 text-slate-950'
+                            : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+                        }`}
+                      >
+                        Chase Cam
+                      </button>
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    Steer: A/D · Nitro: Shift · Wheelie: Q · Horn: H · Slow-Mo: F · Camera: C · Stunt: Space
                   </div>
                 </div>
               </div>
@@ -513,7 +733,7 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
 
       {/* PAUSE OVERLAY */}
       {gameState === 'PAUSED' && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/82 p-4">
           <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl sm:p-7">
             <h2 className="font-display text-2xl font-bold text-white">Ride Paused</h2>
             <p className="mt-1 text-sm text-slate-400">
@@ -556,7 +776,7 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
 
       {/* GAME OVER SUMMARY OVERLAY */}
       {gameState === 'GAME_OVER' && lastRunStats && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-950/88 p-4">
           <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl sm:p-8">
             <div className="flex items-center justify-between gap-4">
               <span className="text-xs font-semibold text-red-400">Wipeout on the Bridge</span>
@@ -589,21 +809,21 @@ function IntrusiveThrottleApp({ onSwitchGame }: { onSwitchGame: () => void }) {
                 </div>
               </div>
               <div>
+                <div className="text-xs text-slate-400">Stage / Close Calls</div>
+                <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-emerald-400">
+                  S{lastRunStats.stageReached} · {lastRunStats.closeCalls}
+                </div>
+              </div>
+              <div>
                 <div className="text-xs text-slate-400">Stunts Landed</div>
                 <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-slate-200">
                   {lastRunStats.stuntsLanded}
                 </div>
               </div>
               <div>
-                <div className="text-xs text-slate-400">Top Speed</div>
+                <div className="text-xs text-slate-400">Top Speed / Air</div>
                 <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-slate-200">
-                  {lastRunStats.topSpeedKmh} km/h
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-slate-400">Best Air Time</div>
-                <div className="mt-0.5 font-mono text-lg font-bold tabular-nums text-slate-200">
-                  {lastRunStats.bestAirTime.toFixed(2)}s
+                  {lastRunStats.topSpeedKmh} · {lastRunStats.bestAirTime.toFixed(1)}s
                 </div>
               </div>
             </div>

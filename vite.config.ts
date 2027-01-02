@@ -30,6 +30,7 @@ export default defineConfig(() => {
           'assets/aistudio/*.jpg',
         ],
         workbox: {
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           clientsClaim: true,
           skipWaiting: true,
           cleanupOutdatedCaches: true,

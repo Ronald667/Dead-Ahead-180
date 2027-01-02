@@ -50,7 +50,7 @@ class SoundEngine {
 
     filter.type = 'lowpass';
     filter.frequency.value = 260;
-    filter.Q.value = 2.2;
+    filter.Q.value = 2.4;
 
     gain.gain.value = this.muted ? 0 : 0.055;
 
@@ -69,22 +69,39 @@ class SoundEngine {
     this.engineRunning = true;
   }
 
-  public updateEngine(speedKmh: number, throttle: boolean, isAirborne: boolean): void {
-    if (!this.engineRunning || !this.ctx || !this.engineOsc || !this.engineSubOsc || !this.engineFilter || !this.engineGain) {
+  public updateEngine(
+    speedKmh: number,
+    throttle: boolean,
+    isAirborne: boolean,
+    nitroActive = false,
+    wheelieActive = false
+  ): void {
+    if (
+      !this.engineRunning ||
+      !this.ctx ||
+      !this.engineOsc ||
+      !this.engineSubOsc ||
+      !this.engineFilter ||
+      !this.engineGain
+    ) {
       return;
     }
 
     const now = this.ctx.currentTime;
-    const normalized = Math.max(0, Math.min(1, (speedKmh - 35) / 185));
-    const revBoost = isAirborne ? 1.24 : throttle ? 1.12 : 0.96;
-    const baseFreq = (50 + normalized * 96) * revBoost;
+    const normalized = Math.max(0, Math.min(1, (speedKmh - 35) / 215));
+    const revBoost = nitroActive ? 1.42 : isAirborne ? 1.24 : wheelieActive ? 1.18 : throttle ? 1.12 : 0.96;
+    const baseFreq = (52 + normalized * 112) * revBoost;
 
-    this.engineOsc.frequency.setTargetAtTime(baseFreq, now, 0.06);
-    this.engineSubOsc.frequency.setTargetAtTime(baseFreq * 0.5, now, 0.06);
-    this.engineFilter.frequency.setTargetAtTime(200 + normalized * 620 + (throttle ? 140 : 0), now, 0.06);
+    this.engineOsc.frequency.setTargetAtTime(baseFreq, now, 0.05);
+    this.engineSubOsc.frequency.setTargetAtTime(baseFreq * 0.5, now, 0.05);
+    this.engineFilter.frequency.setTargetAtTime(
+      210 + normalized * 760 + (nitroActive ? 420 : throttle ? 160 : 0),
+      now,
+      0.05
+    );
 
-    const targetGain = this.muted ? 0 : isAirborne ? 0.04 : throttle ? 0.075 : 0.05;
-    this.engineGain.gain.setTargetAtTime(targetGain, now, 0.05);
+    const targetGain = this.muted ? 0 : nitroActive ? 0.09 : isAirborne ? 0.045 : throttle ? 0.075 : 0.05;
+    this.engineGain.gain.setTargetAtTime(targetGain, now, 0.04);
   }
 
   public stopEngine(): void {
@@ -106,13 +123,90 @@ class SoundEngine {
     this.engineRunning = false;
   }
 
+  public playHorn(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    [415, 520].forEach((freq) => {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now);
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(920, now);
+      filter.Q.setValueAtTime(2.0, now);
+
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.setValueAtTime(0.08, now + 0.16);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.26);
+    });
+  }
+
+  public playNitroBurst(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const bufferSize = Math.floor(ctx.sampleRate * 0.22);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(600, now);
+    filter.frequency.exponentialRampToValueAtTime(2400, now + 0.2);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.11, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    noise.start(now);
+  }
+
+  public playStageUp(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + i * 0.065);
+      gain.gain.setValueAtTime(0.08, now + i * 0.065);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.065 + 0.22);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.065);
+      osc.stop(now + i * 0.065 + 0.24);
+    });
+  }
+
   public playPlankLaunch(perfect: boolean): void {
     if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
 
     const now = ctx.currentTime;
-    // Rapid wooden plank clatter (3 hits)
     [0, 0.045, 0.09].forEach((offset, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -129,7 +223,6 @@ class SoundEngine {
       osc.stop(now + offset + 0.055);
     });
 
-    // Launch lift chime
     const lift = ctx.createOscillator();
     const liftGain = ctx.createGain();
     lift.type = 'sine';
